@@ -998,45 +998,195 @@ export type Database = {
           },
         ]
       }
-      merchant_subscriptions: {
+      merchant_subscription_plans: {
         Row: {
+          billing_interval: string
+          created_at: string
+          currency_code: string
+          description: string
+          features: Json
+          id: string
+          limits: Json
+          name: string
+          plan_code: string
+          price_amount: number
+          provider_plan_reference: string | null
+          sort_order: number
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          billing_interval: string
+          created_at?: string
+          currency_code?: string
+          description?: string
+          features?: Json
+          id?: string
+          limits?: Json
+          name: string
+          plan_code: string
+          price_amount: number
+          provider_plan_reference?: string | null
+          sort_order?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          billing_interval?: string
+          created_at?: string
+          currency_code?: string
+          description?: string
+          features?: Json
+          id?: string
+          limits?: Json
+          name?: string
+          plan_code?: string
+          price_amount?: number
+          provider_plan_reference?: string | null
+          sort_order?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      merchant_subscription_invoices: {
+        Row: {
+          amount: number
           billing_provider: string | null
           created_at: string
+          currency_code: string
+          due_at: string | null
+          external_invoice_id: string | null
+          id: string
+          paid_at: string | null
+          period_end: string | null
+          period_start: string | null
+          plan_code: string
+          provider_reference: string | null
+          retailer_id: string
+          status: string
+          subscription_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          billing_provider?: string | null
+          created_at?: string
+          currency_code?: string
+          due_at?: string | null
+          external_invoice_id?: string | null
+          id?: string
+          paid_at?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          plan_code: string
+          provider_reference?: string | null
+          retailer_id: string
+          status?: string
+          subscription_id: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          billing_provider?: string | null
+          created_at?: string
+          currency_code?: string
+          due_at?: string | null
+          external_invoice_id?: string | null
+          id?: string
+          paid_at?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          plan_code?: string
+          provider_reference?: string | null
+          retailer_id?: string
+          status?: string
+          subscription_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "merchant_subscription_invoices_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: false
+            referencedRelation: "retailers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "merchant_subscription_invoices_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "merchant_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      merchant_subscriptions: {
+        Row: {
+          billing_interval: string | null
+          billing_provider: string | null
+          cancelled_at: string | null
+          created_at: string
+          currency_code: string
           current_period_end: string | null
           current_period_start: string | null
           external_subscription_id: string | null
           id: string
+          next_billing_at: string | null
           plan_code: string
+          plan_id: string | null
+          price_amount: number | null
           retailer_id: string
           status: string
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          billing_interval?: string | null
           billing_provider?: string | null
+          cancelled_at?: string | null
           created_at?: string
+          currency_code?: string
           current_period_end?: string | null
           current_period_start?: string | null
           external_subscription_id?: string | null
           id?: string
+          next_billing_at?: string | null
           plan_code?: string
+          plan_id?: string | null
+          price_amount?: number | null
           retailer_id: string
           status?: string
           updated_at?: string
         }
         Update: {
+          billing_interval?: string | null
           billing_provider?: string | null
+          cancelled_at?: string | null
           created_at?: string
+          currency_code?: string
           current_period_end?: string | null
           current_period_start?: string | null
           external_subscription_id?: string | null
           id?: string
+          next_billing_at?: string | null
           plan_code?: string
+          plan_id?: string | null
+          price_amount?: number | null
           retailer_id?: string
           status?: string
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "merchant_subscriptions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "merchant_subscription_plans"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "merchant_subscriptions_retailer_id_fkey"
             columns: ["retailer_id"]
