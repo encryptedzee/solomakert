@@ -93,6 +93,21 @@ type CheckoutResult = {
   total_amount: number
 }
 
+type BasketLine = {
+  storeId: string
+  storeName: string
+  retailerName: string
+  deliveryEnabled: boolean
+  pickupEnabled: boolean
+  defaultDeliveryFee: number | null
+  minimumOrderAmount: number | null
+  product: Product
+  quantity: number
+  selectedOptionIds: string[]
+  selectedOptions: Array<{ id: string; groupName: string; name: string; priceDelta: number }>
+  unitPrice: number
+}
+
 type Props = {
   page: ShopperPage
   products: Product[]
@@ -101,7 +116,7 @@ type Props = {
   category: string
   onCategory: (category: string) => void
   basket: Record<string, number>
-  basketLines: Array<{ storeId: string; storeName: string; retailerName: string; deliveryEnabled: boolean; pickupEnabled: boolean; defaultDeliveryFee: number | null; minimumOrderAmount: number | null; product: Product; quantity: number }>
+  basketLines: BasketLine[]
   saved: string[]
   subtotal: number
   count: number
@@ -158,7 +173,7 @@ function ProductGrid({ products, basket, saved, onQuantity, onToggleSaved, onPro
   return <div className="workspace-product-grid">
     {products.map(product => <article className="workspace-product-card" key={product.id}>
       <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
-      <div className="workspace-product-copy"><button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button><p>{product.detail}</p><span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span><span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span><div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && basket[product.id] >= product.quantityAvailable)} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => onQuantity(product.id, 1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : 'Add'} <Plus size={13}/></button>}</div></div>
+      <div className="workspace-product-copy"><button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button><p>{product.detail}</p>{product.listingType==='prepared_meal'&&<span className="workspace-menu-item-label">Restaurant menu item</span>}{(product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable))&&<span className="workspace-customise-label">Customise options</span>}<span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span><span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span><div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && basket[product.id] >= product.quantityAvailable)} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => onQuantity(product.id, 1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : 'Add'} <Plus size={13}/></button>}</div></div>
     </article>)}
   </div>
 }
@@ -292,7 +307,7 @@ export default function ShopperPages(props: Props) {
         subtotal: 0,
       }
       group.lines.push(line)
-      group.subtotal += line.product.price * line.quantity
+      group.subtotal += line.unitPrice * line.quantity
       groups.set(line.storeId,group)
     }
     return Array.from(groups.values())
@@ -488,7 +503,7 @@ export default function ShopperPages(props: Props) {
             <header><span>01</span><div><h2>Fulfilment by business</h2><p>Each selected business manages its own delivery and collection options.</p></div></header>
             {checkoutGroups.map(group=><article className="checkout-merchant" key={group.storeId}>
               <div className="checkout-merchant-heading"><div><small>{group.retailerName}</small><b>{group.storeName}</b></div><span>{group.lines.length} item{group.lines.length===1?'':'s'}</span></div>
-              <div className="checkout-merchant-lines">{group.lines.map(line=><div key={line.product.id}><span>{line.quantity} × {line.product.name}</span><b>{money(line.product.price*line.quantity)}</b></div>)}</div>
+              <div className="checkout-merchant-lines">{group.lines.map(line=><div key={line.product.id}><span>{line.quantity} × {line.product.name}{line.selectedOptions.length ? ' · '+line.selectedOptions.map(option=>option.name).join(', ') : ''}</span><b>{money(line.unitPrice*line.quantity)}</b></div>)}</div>
               <div className="checkout-fulfilment-choice">
                 <label className={group.deliveryEnabled && group.defaultDeliveryFee!==null?'':'disabled'}>
                   <input type="radio" name={'fulfilment-'+group.storeId} checked={fulfilmentByStore[group.storeId]==='delivery'} disabled={!group.deliveryEnabled||group.defaultDeliveryFee===null} onChange={() => setFulfilmentByStore(old=>({...old,[group.storeId]:'delivery'}))}/>
@@ -552,7 +567,7 @@ export default function ShopperPages(props: Props) {
         subtotal: 0,
       }
       current.lines.push(line)
-      current.subtotal += line.product.price * line.quantity
+      current.subtotal += line.unitPrice * line.quantity
       groups.set(line.storeId,current)
       return groups
     },new Map<string,{storeId:string;storeName:string;retailerName:string;deliveryEnabled:boolean;pickupEnabled:boolean;defaultDeliveryFee:number|null;minimumOrderAmount:number|null;lines:typeof props.basketLines;subtotal:number}>()).values())
@@ -566,9 +581,9 @@ export default function ShopperPages(props: Props) {
             <div className="workspace-basket-merchant-items">
               {group.lines.map(line=><article className="workspace-basket-item" key={group.storeId+'-'+line.product.id}>
                 <img src={line.product.image} alt={line.product.name} loading="lazy"/>
-                <div className="workspace-basket-detail"><b>{line.product.name}</b><span>{line.product.detail}</span><small>{money(line.product.price)} / {line.product.unit}</small></div>
+                <div className="workspace-basket-detail"><b>{line.product.name}</b><span>{line.product.detail}</span>{line.selectedOptions.length>0&&<small>Options: {line.selectedOptions.map(option=>option.name).join(', ')}</small>}<small>{money(line.unitPrice)} / {line.product.unit}</small></div>
                 <div className="workspace-stepper"><button onClick={()=>props.onQuantityAtStore(group.storeId,line.product.id,-1)} aria-label={'Remove one '+line.product.name}><Minus size={13}/></button><b>{line.quantity}</b><button onClick={()=>props.onQuantityAtStore(group.storeId,line.product.id,1)} aria-label={'Add one '+line.product.name}><Plus size={13}/></button></div>
-                <strong>{money(line.product.price*line.quantity)}</strong>
+                <strong>{money(line.unitPrice*line.quantity)}</strong>
                 <button className="workspace-remove" onClick={()=>props.onQuantityAtStore(group.storeId,line.product.id,-line.quantity)} aria-label={'Remove '+line.product.name}><Trash2 size={16}/></button>
               </article>)}
             </div>
