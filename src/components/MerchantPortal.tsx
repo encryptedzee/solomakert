@@ -110,6 +110,8 @@ function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; st
       const missing = required.filter(field => !headers.includes(field))
       if (missing.length) throw new Error('Missing required columns: ' + missing.join(', '))
       const records = rows.slice(1).map(values => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ''])))
+      const { data: categoryRows, error: categoryError } = await supabase.from('product_categories').select('id,name,vertical_code').eq('is_active', true)
+      if (categoryError) throw categoryError
       const { data: job, error: jobError } = await supabase.from('catalog_import_jobs').insert({
         retailer_id: retailerId,
         store_id: storeId,
@@ -133,8 +135,11 @@ function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; st
           failures.push('Row ' + (index + 2) + ': invalid name, SKU, price or pack quantity.')
           continue
         }
+        const categoryName = String(item.category || 'General').trim()
+        const matchedCategory = (categoryRows ?? []).find(category => category.name.toLowerCase() === categoryName.toLowerCase())
         const { data: catalog, error: catalogError } = await supabase.from('product_catalog').insert({
           name,
+          category_id: matchedCategory?.id ?? null,
           brand: String(item.brand || '').trim() || null,
           description: String(item.description || '').trim() || null,
           base_unit: unit,
@@ -155,6 +160,7 @@ function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; st
           listing_type: validListing,
           attributes: { category_label: String(item.category || 'General'), source: 'merchant_csv' } as Json,
           image_urls: item.image_url ? [String(item.image_url)] as Json : [] as Json,
+          metadata: { image_url: String(item.image_url || ''), category_label: categoryName, vertical_code: matchedCategory?.vertical_code ?? 'general' } as Json,
         }).select('id').single()
         if (listingError || !listing) { failures.push('Row ' + (index + 2) + ': ' + (listingError?.message ?? 'listing insert failed')); continue }
         const { error: priceError } = await supabase.from('store_prices').insert({
@@ -163,7 +169,7 @@ function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; st
           retailer_product_id: listing.id,
           currency_code: 'TZS',
           unit_price: price,
-          source: 'manual_import',
+          source: 'csv_import',
         })
         if (priceError) { failures.push('Row ' + (index + 2) + ': ' + priceError.message); continue }
         processed += 1
@@ -474,8 +480,12 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       if (!productName.trim() || !productSku.trim() || !Number.isFinite(price) || price < 0 || !Number.isFinite(pack) || pack <= 0) {
         throw new Error('Enter a product name, SKU, valid price and pack quantity.')
       }
+      const { data: categoryRows, error: categoryError } = await supabase.from('product_categories').select('id,name,vertical_code').eq('is_active', true)
+      if (categoryError) throw categoryError
+      const matchedCategory = (categoryRows ?? []).find(item => item.name.toLowerCase() === productCategory.trim().toLowerCase())
       const { data: catalog, error: catalogError } = await supabase.from('product_catalog').insert({
         name: productName.trim(),
+        category_id: matchedCategory?.id ?? null,
         brand: productBrand.trim() || null,
         base_unit: productUnit,
         is_active: true,
@@ -491,8 +501,9 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         is_published: false,
         is_active: true,
         listing_type: productListingType,
-        attributes: { category_label: productCategory } as Json,
+        attributes: { category_label: productCategory, vertical_code: matchedCategory?.vertical_code ?? 'general' } as Json,
         image_urls: productImage.trim() ? [productImage.trim()] as Json : [] as Json,
+        metadata: { image_url: productImage.trim(), category_label: productCategory, vertical_code: matchedCategory?.vertical_code ?? 'general' } as Json,
       }).select('id').single()
       if (listingError || !listing) throw listingError ?? new Error('Merchant listing was not created.')
       const { error: priceError } = await supabase.from('store_prices').insert({
@@ -501,7 +512,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         retailer_product_id: listing.id,
         unit_price: price,
         currency_code: 'TZS',
-        source: 'merchant_portal',
+        source: 'manual',
       })
       if (priceError) throw priceError
       setProductName(''); setProductSku(''); setProductPrice(''); setProductBrand(''); setProductImage('')
