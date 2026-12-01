@@ -2079,6 +2079,17 @@ export type Database = {
           unique_sessions: number
         }[]
       }
+      place_merchant_checkout: {
+        Args: { p_baskets: Json }
+        Returns: {
+          checkout_code: string
+          checkout_session_id: string
+          delivery_total: number
+          merchant_order_count: number
+          subtotal: number
+          total_amount: number
+        }[]
+      }
       place_merchant_order: {
         Args: {
           p_basket_id: string
