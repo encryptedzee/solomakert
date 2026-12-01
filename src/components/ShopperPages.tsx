@@ -7,6 +7,7 @@ import {
 import type { Product } from '../data/catalogue'
 import ShopperMarketplace from './ShopperMarketplace'
 import ShopperOrders from './ShopperOrders'
+import './MarketplaceOrders.css'
 import type { HouseholdPreferences, HouseholdProfile, MealIngredient, MealPlanRecord, PlannedMealRecord } from '../lib/useShopperAccount'
 
 export type ShopperPage = 'home' | 'marketplace' | 'shop' | 'plan' | 'basket' | 'saved' | 'orders' | 'account' | 'insights' | 'settings'
