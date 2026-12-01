@@ -755,7 +755,13 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     try {
       const parsedIngredients = recipeIngredientsText.split('\n').filter(line => line.trim().length > 0).map((line,index) => {
         const [name,quantityText,unit,productId] = line.split('|').map(value => value.trim())
-        return { ingredient_name: name, quantity: Number(quantityText), unit, sort_order: index, ...(productId ? { product_id: productId } : {}) }
+        const exactCatalogueMatches = products.filter(item =>
+          item.is_active &&
+          item.catalog?.name.trim().toLowerCase() === name.toLowerCase()
+        )
+        const linkedProductIds = Array.from(new Set(exactCatalogueMatches.map(item => item.product_id)))
+        const resolvedProductId = productId || (linkedProductIds.length === 1 ? linkedProductIds[0] : undefined)
+        return { ingredient_name: name, quantity: Number(quantityText), unit, sort_order: index, ...(resolvedProductId ? { product_id: resolvedProductId } : {}) }
       }).filter(item => item.ingredient_name.length > 0 || Number.isFinite(item.quantity) || Boolean(item.unit))
       const invalidIngredient = parsedIngredients.find(item => !item.ingredient_name || !Number.isFinite(item.quantity) || item.quantity <= 0 || !item.unit)
       if (invalidIngredient) throw new Error('Each ingredient line must use: ingredient name | quantity | unit | optional catalogue product ID.')
@@ -1205,7 +1211,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             <div className="merchant-form-grid"><label>Meal type<select value={recipeType} onChange={event => setRecipeType(event.target.value)}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="main">Main meal</option><option value="other">Other</option></select></label><label>Default servings<input type="number" min="1" max="100" value={recipeServings} onChange={event => setRecipeServings(event.target.value)}/></label></div>
             <label>Image URL (optional)<input type="url" value={recipeImageUrl} onChange={event => setRecipeImageUrl(event.target.value)} placeholder="https://…"/></label>
             <label>Ingredients (one per line)<textarea value={recipeIngredientsText} onChange={event => setRecipeIngredientsText(event.target.value)} rows={5} placeholder={'Long grain rice | 0.5 | kg | optional-product-uuid\nFresh tomatoes | 250 | g\nCooking oil | 30 | ml'}/></label>
-            <small className="merchant-field-help">Use: ingredient name | quantity | unit | optional catalogue product ID. Link an ingredient to an active product from this business to make shopper basket matching reliable.</small>
+            <small className="merchant-field-help">Use: ingredient name | quantity | unit. Exact matches to this business’s active catalogue are linked automatically. Add an optional fourth catalogue product ID only when you need to choose a specific match.</small>
             <label>Cooking instructions (one step per line)<textarea value={recipeInstructionsText} onChange={event => setRecipeInstructionsText(event.target.value)} rows={5} placeholder={'Prepare and wash ingredients\nCook until ready\nServe while warm'}/></label>
             <button className="merchant-primary" disabled={recipeBusy}>{recipeBusy ? 'Saving…' : 'Save recipe or menu draft'} <Plus size={15}/></button>
           </form></section>
