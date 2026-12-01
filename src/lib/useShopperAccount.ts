@@ -97,14 +97,20 @@ export function useShopperAccount() {
     dietary_preferences: string[]
   }) => {
     if (!supabase || !session?.user) throw new Error('Sign in to save your household.')
-    const { data, error } = await supabase.from('households').upsert({
+    const householdValues = {
       user_id: session.user.id,
       display_name: input.display_name,
       household_size: input.household_size,
       city: input.city || null,
       region: 'Dar es Salaam',
       currency_code: 'TZS',
-    }, { onConflict: 'user_id' }).select('id, display_name, household_size, city, region').single()
+    }
+    const householdQuery = household
+      ? supabase.from('households').update(householdValues).eq('id', household.id)
+      : supabase.from('households').insert(householdValues)
+    const { data, error } = await householdQuery
+      .select('id, display_name, household_size, city, region')
+      .single()
     if (error) throw error
     const { error: preferenceError } = await supabase.from('household_preferences').upsert({
       household_id: data.id,
