@@ -306,7 +306,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [driverName, setDriverName] = useState('')
   const [driverPhone, setDriverPhone] = useState('')
   const [driverEta, setDriverEta] = useState('30')
-  const [tracking, setTracking] = useState(false)
+  const [trackingJobId, setTrackingJobId] = useState<string | null>(null)
   const locationWatch = useRef<number | null>(null)
 
   useEffect(() => {
@@ -925,16 +925,26 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         p_heading_degrees: position.coords.heading ?? undefined,
         p_speed_meters_per_second: position.coords.speed ?? undefined,
       })
-      if (error) setMessage(error.message)
-    }, error => setMessage(error.message), { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 })
-    setTracking(true)
+      if (error) {
+        setMessage(error.message)
+        if (locationWatch.current !== null) navigator.geolocation.clearWatch(locationWatch.current)
+        locationWatch.current = null
+        setTrackingJobId(null)
+      }
+    }, error => {
+      setMessage(error.message)
+      if (locationWatch.current !== null) navigator.geolocation.clearWatch(locationWatch.current)
+      locationWatch.current = null
+      setTrackingJobId(null)
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 })
+    setTrackingJobId(job.id)
     setMessage('Location sharing started while this page is open. You can stop it at any time.')
   }
 
   function stopLocationTracking() {
     if (locationWatch.current !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatch.current)
     locationWatch.current = null
-    setTracking(false)
+    setTrackingJobId(null)
     setMessage('Location sharing stopped.')
   }
 
@@ -944,7 +954,11 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       p_delivery_job_id: job.id, p_next_status: next,
     })
     if (error) setMessage(error.message)
-    else { setMessage('Delivery status updated.'); await loadDriverJobs() }
+    else {
+      if (next === 'delivered' && trackingJobId === job.id) stopLocationTracking()
+      setMessage('Delivery status updated.')
+      await loadDriverJobs()
+    }
   }
 
   const [driverJobs, setDriverJobs] = useState<DeliveryRow[]>([])
@@ -1089,7 +1103,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
           <div className="merchant-driver-facts"><div><small>Delivery address</small><b>{String((order?.delivery_address as Record<string,unknown> | undefined)?.address_line ?? 'Address not provided')}</b></div><div><small>Customer contact</small><b>{String((order?.delivery_address as Record<string,unknown> | undefined)?.phone ?? 'Contact through retailer')}</b></div><div><small>ETA estimate</small><b>{job.eta_minutes ? job.eta_minutes + ' minutes' : 'Not provided'}</b></div></div>
           {job.current_latitude !== null && job.current_longitude !== null && <a className="merchant-map-link" href={'https://www.openstreetmap.org/?mlat='+job.current_latitude+'&mlon='+job.current_longitude+'#map=16/'+job.current_latitude+'/'+job.current_longitude} target="_blank" rel="noreferrer"><MapPin size={15}/> Open current location on map <ExternalLink size={13}/></a>}
           <div className="merchant-driver-actions">
-            {job.status !== 'delivered' && job.status !== 'cancelled' && <button className="merchant-secondary" onClick={() => tracking ? stopLocationTracking() : void startLocationTracking(job)}>{tracking ? 'Stop location sharing' : 'Share live location'}</button>}
+            {job.status !== 'delivered' && job.status !== 'cancelled' && <button className="merchant-secondary" onClick={() => trackingJobId === job.id ? stopLocationTracking() : void startLocationTracking(job)}>{trackingJobId === job.id ? 'Stop location sharing' : 'Share live location'}</button>}
             {next[job.status] && <button className="merchant-primary" disabled={job.status === 'collecting' && order?.status !== 'ready_for_dispatch'} onClick={() => void driverProgress(job,next[job.status])}>{labels[job.status]} <ArrowRight size={15}/></button>}
           </div>
         </article>
