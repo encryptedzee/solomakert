@@ -353,7 +353,7 @@ const handleRemoveMeal=async(mealId:string,planId:string):Promise<void>=>{
   await account.removePlannedMeal(mealId);
   setMealPlans(old=>old.map(plan=>plan.id===planId?{...plan,planned_meals:plan.planned_meals.filter(meal=>meal.id!==mealId)}:plan));
 };
-const handleSaveProfile=async(input:{display_name:string;preferred_language:'en'|'sw'})=>account.saveProfileSettings(input);
+const handleSaveProfile=async(input:{display_name:string;preferred_language:'en'|'sw';shopper_analytics_consent:boolean})=>account.saveProfileSettings(input);
 const goToPage=(page:ShopperPage)=>{setActivePage(page);setShowAccountMenu(false);window.scrollTo({top:0,behavior:'smooth'});};
 const categoryOptions=['All items',...Array.from(new Set(catalogueProducts.map(product=>product.category))).sort((a,b)=>a.localeCompare(b))];
 
@@ -464,6 +464,7 @@ return <div className="app-shell">
       plans={mealPlans}
       signedIn={signedIn}
       email={account.session?.user.email??''}
+      shopperAnalyticsConsent={account.shopperAnalyticsConsent}
       onChangePage={goToPage}
       onSelectStore={storeId=>{void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
