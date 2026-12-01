@@ -816,3 +816,8 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:10px 3px;colo
   .workspace-category-metric{grid-template-columns:90px minmax(0,1fr) 80px;gap:8px;font-size:10px}
   .workspace-filter-chip{height:35px;padding:0 12px;font-size:10px}
 }
+
+/* Seller entry point in the shopper footer */
+.merchant-entry-link{display:inline-flex;align-items:center;gap:7px;border:1px solid #d7e5d9;background:#fff;color:#276b46;border-radius:8px;padding:8px 11px;font:700 10px Arial,sans-serif;cursor:pointer;white-space:nowrap}
+.merchant-entry-link:hover{background:#edf6ee;border-color:#afd1b6}
+@media(max-width:600px){.merchant-entry-link{width:100%;justify-content:center}}
