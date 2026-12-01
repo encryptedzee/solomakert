@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import AccountDialog from './components/AccountDialog';
 import HouseholdDialog from './components/HouseholdDialog';
 import {useShopperAccount} from './lib/useShopperAccount';
+import {readBasketSnapshot,writeBasketSnapshot} from './lib/basketStorage';
 import {ArrowRight,Bell,ChevronDown,ChevronRight,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Sparkles,Utensils,X,Trash2,ArrowDownUp,UserRound} from 'lucide-react';
 type Product={id:number;name:string;detail:string;price:number;unit:string;category:string;image:string;badge?:string};
 const products:Product[]=[
@@ -15,13 +16,55 @@ const products:Product[]=[
 {id:8,name:'Baby spinach',detail:'Washed greens · 200g',price:2400,unit:'200g',category:'Fresh produce',image:'https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=640&auto=format&fit=crop&q=85'}];
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 export default function App(){
-const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<number,number>>({}),[saved,setSaved]=useState<number[]>([]),[showBasket,setShowBasket]=useState(false),[sort,setSort]=useState(false);
+const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<number,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<number[]>([]),[showBasket,setShowBasket]=useState(false),[sort,setSort]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[basketId,setBasketId]=useState<string|null>(null),[syncMessage,setSyncMessage]=useState('');
+const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(()=>readBasketSnapshot()?.ownerUserId??null);
 const account=useShopperAccount();
 const signedIn=Boolean(account.session?.user);
 useEffect(()=>{if(signedIn&&!account.accountLoading&&!account.household)setShowHousehold(true);},[signedIn,account.accountLoading,account.household?.id]);
-useEffect(()=>{if(signedIn&&account.household){account.restoreBasket(products).then(restored=>{if(restored){setBasketId(restored.basketId);setBasket(restored.basket);}}).catch(e=>setSyncMessage(e.message));}},[signedIn,account.household?.id]);
-useEffect(()=>{if(!signedIn||!basketId)return;const timer=window.setTimeout(()=>{account.persistBasket(basketId,basket,products).then(()=>setSyncMessage('Basket saved')).catch(e=>setSyncMessage(e.message));},450);return()=>window.clearTimeout(timer);},[basket,basketId,signedIn]);
+useEffect(()=>{
+  if(account.accountLoading)return;
+  if(!signedIn){
+    if(snapshotOwnerId!==null){setBasket({});setBasketId(null);setSnapshotOwnerId(null);writeBasketSnapshot({ownerUserId:null,basket:{}});}
+    setBasketReady(true);
+    return;
+  }
+  if(!account.household||!account.session?.user)return;
+  let cancelled=false;
+  setBasketReady(false);
+  account.restoreBasket(products).then(restored=>{
+    if(cancelled||!restored)return;
+    const snapshot=readBasketSnapshot();
+    const belongsToGuest=snapshot?.ownerUserId===null;
+    const belongsToThisAccount=snapshot?.ownerUserId===account.session!.user.id;
+    const merged={...restored.basket};
+    if(belongsToGuest){
+      for(const [id,quantity] of Object.entries(snapshot?.basket??{})){
+        const productId=Number(id);
+        merged[productId]=(merged[productId]??0)+quantity;
+      }
+    }
+    // A snapshot owned by another account is never imported into this account.
+    if(!belongsToThisAccount&&!belongsToGuest&&snapshot?.ownerUserId){
+      setSyncMessage('Loaded your saved account basket.');
+    }
+    setBasketId(restored.basketId);
+    setBasket(merged);
+    setBasketReady(true);
+  }).catch(error=>{if(!cancelled){setSyncMessage(error instanceof Error?error.message:'Could not restore your basket.');setBasketReady(true);}});
+  return()=>{cancelled=true;};
+},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id]);
+useEffect(()=>{if(basketReady)writeBasketSnapshot({ownerUserId:snapshotOwnerId,basket});},[basket,basketReady,snapshotOwnerId]);
+useEffect(()=>{
+  if(!signedIn||!basketReady||!basketId||!account.session?.user)return;
+  const userId=account.session.user.id;
+  const timer=window.setTimeout(()=>{
+    account.persistBasket(basketId,basket,products)
+      .then(()=>{setSnapshotOwnerId(userId);setSyncMessage('Basket saved');})
+      .catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not save your basket.'));
+  },450);
+  return()=>window.clearTimeout(timer);
+},[basket,basketId,basketReady,signedIn,account.session?.user.id]);
 
 const filtered=useMemo(()=>{const list=products.filter(p=>(category==='All items'||p.category===category)&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())));return sort?[...list].sort((a,b)=>a.price-b.price):list},[category,query,sort]);
 const basketItems=products.filter(p=>(basket[p.id]??0)>0),count=Object.values(basket).reduce((a,b)=>a+b,0),subtotal=basketItems.reduce((a,p)=>a+p.price*basket[p.id],0);
