@@ -17,6 +17,7 @@ export type Database = {
       basket_items: {
         Row: {
           basket_id: string
+          client_product_key: string | null
           created_at: string
           id: string
           line_total: number | null
@@ -32,6 +33,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           basket_id: string
+          client_product_key?: string | null
           created_at?: string
           id?: string
           line_total?: never
@@ -46,6 +48,7 @@ export type Database = {
         }
         Update: {
           basket_id?: string
+          client_product_key?: string | null
           created_at?: string
           id?: string
           line_total?: never
@@ -1062,7 +1065,13 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      sync_basket_items: {
+        Args: {
+          p_basket_id: string
+          p_items: Json
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
