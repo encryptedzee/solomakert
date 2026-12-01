@@ -255,7 +255,6 @@ useEffect(()=>{
 const filtered=useMemo(()=>{const list=catalogueProducts.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return list},[catalogueProducts,category,query,savedOnly,saved]);
 const visibleProducts=showAllProducts?filtered:filtered.slice(0,4);
 const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0);
-const count=allBasketLines.reduce((total,line)=>total+line.quantity,0);
 const activeCount=Object.values(basket).reduce((sum,quantity)=>sum+quantity,0);
 const activeSubtotal=basketItems.reduce((sum,product)=>sum+product.price*basket[product.id],0);
 const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantities])=>{
@@ -273,6 +272,7 @@ const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantitie
     quantity:quantities[product.id],
   }));
 });
+const count=allBasketLines.reduce((total,line)=>total+line.quantity,0);
 const subtotal=allBasketLines.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
 const quantityAtStore=(storeId:string,id:string,d:number)=>setBasketByStoreId(previous=>{
   const current=previous[storeId]??{};
