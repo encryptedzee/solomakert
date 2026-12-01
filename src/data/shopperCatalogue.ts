@@ -64,7 +64,7 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
 
   const { data, error } = await supabase
     .from('retailer_products')
-    .select('id, retailer_id, product_id, display_name, pack_quantity, pack_unit, metadata, product_catalog!inner(id, name, brand, description, base_unit, category_id, product_categories(name)), retailers!inner(name, status), store_prices!inner(id, store_id, unit_price, currency_code, valid_from, valid_until, stores!inner(id, name, status))')
+    .select('id, retailer_id, product_id, display_name, pack_quantity, pack_unit, metadata, product_catalog!inner(id, name, brand, description, base_unit, category_id, product_categories(name)), retailers!inner(name, status), store_prices!inner(id, store_id, unit_price, currency_code, valid_from, valid_until, stores!inner(id, name, status, delivery_enabled, pickup_enabled, default_delivery_fee, minimum_order_amount, city, address_line, latitude, longitude))')
     .eq('is_active', true)
     .eq('is_published', true)
     .eq('product_catalog.is_active', true)
