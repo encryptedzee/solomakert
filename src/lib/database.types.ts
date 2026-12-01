@@ -1975,12 +1975,17 @@ export type Database = {
           country_code: string
           created_at: string
           currency_code: string
+          default_delivery_fee: number | null
+          delivery_enabled: boolean
+          delivery_notes: string | null
           id: string
           latitude: number | null
           longitude: number | null
+          minimum_order_amount: number | null
           name: string
           neighborhood: string | null
           opening_hours: NonNullable<Json>
+          pickup_enabled: boolean
           region: string | null
           retailer_id: string
           status: string
@@ -1994,12 +1999,17 @@ export type Database = {
           country_code?: string
           created_at?: string
           currency_code?: string
+          default_delivery_fee?: number | null
+          delivery_enabled?: boolean
+          delivery_notes?: string | null
           id?: string
           latitude?: number | null
           longitude?: number | null
+          minimum_order_amount?: number | null
           name: string
           neighborhood?: string | null
           opening_hours?: NonNullable<Json>
+          pickup_enabled?: boolean
           region?: string | null
           retailer_id: string
           status?: string
@@ -2012,12 +2022,17 @@ export type Database = {
           country_code?: string
           created_at?: string
           currency_code?: string
+          default_delivery_fee?: number | null
+          delivery_enabled?: boolean
+          delivery_notes?: string | null
           id?: string
           latitude?: number | null
           longitude?: number | null
+          minimum_order_amount?: number | null
           name?: string
           neighborhood?: string | null
           opening_hours?: NonNullable<Json>
+          pickup_enabled?: boolean
           region?: string | null
           retailer_id?: string
           status?: string
