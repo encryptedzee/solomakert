@@ -11,7 +11,7 @@ import ShopperOrders from './ShopperOrders'
 import './MarketplaceOrders.css'
 import type { HouseholdPreferences, HouseholdProfile, MealIngredient, MealPlanRecord, PlannedMealRecord } from '../lib/useShopperAccount'
 
-export type ShopperPage = 'home' | 'marketplace' | 'shop' | 'plan' | 'basket' | 'saved' | 'orders' | 'account' | 'insights' | 'settings'
+export type ShopperPage = 'home' | 'marketplace' | 'shop' | 'plan' | 'basket' | 'checkout' | 'saved' | 'orders' | 'account' | 'insights' | 'settings'
 
 const money = (value: number) => new Intl.NumberFormat('en-TZ', { style: 'currency', currency: 'TZS', maximumFractionDigits: 0 }).format(value)
 const localDate = (date = new Date()) => {
@@ -145,6 +145,11 @@ export default function ShopperPages(props: Props) {
   const recipes = merchantRecipes.length ? merchantRecipes : sampleRecipes
   const [selectedRecipe, setSelectedRecipe] = useState(sampleRecipes[0].id)
   const [savingMeal, setSavingMeal] = useState(false)
+  const [fulfilmentByStore, setFulfilmentByStore] = useState<Record<string,'delivery'|'pickup'>>({})
+  const [checkoutAddress, setCheckoutAddress] = useState(household?.city ?? '')
+  const [checkoutPhone, setCheckoutPhone] = useState('')
+  const [checkoutInstructions, setCheckoutInstructions] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<'mobile_money'|'card'|'bank_transfer'>('mobile_money')
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [settingsMessage, setSettingsMessage] = useState('')
@@ -209,6 +214,55 @@ export default function ShopperPages(props: Props) {
   const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? null
   const allMeals = useMemo(() => (activePlan?.planned_meals ?? []).map(meal => ({ ...meal, planTitle: activePlan?.title ?? '', planId: activePlan?.id ?? '' })).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [activePlan])
   const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0] ?? sampleRecipes[0]
+
+  const checkoutGroups = useMemo(() => {
+    const groups = new Map<string, { storeId: string; storeName: string; retailerName: string; deliveryEnabled: boolean; pickupEnabled: boolean; defaultDeliveryFee: number | null; minimumOrderAmount: number | null; lines: typeof props.basketLines; subtotal: number }>()
+    for (const line of props.basketLines) {
+      const group = groups.get(line.storeId) ?? {
+        storeId: line.storeId,
+        storeName: line.storeName,
+        retailerName: line.retailerName,
+        deliveryEnabled: line.deliveryEnabled,
+        pickupEnabled: line.pickupEnabled,
+        defaultDeliveryFee: line.defaultDeliveryFee,
+        minimumOrderAmount: line.minimumOrderAmount,
+        lines: [] as typeof props.basketLines,
+        subtotal: 0,
+      }
+      group.lines.push(line)
+      group.subtotal += line.product.price * line.quantity
+      groups.set(line.storeId,group)
+    }
+    return Array.from(groups.values())
+  },[props.basketLines])
+
+  useEffect(() => {
+    setFulfilmentByStore(previous => {
+      const next = { ...previous }
+      let changed = false
+      for (const group of checkoutGroups) {
+        const current = next[group.storeId]
+        const valid = current === 'delivery'
+          ? group.deliveryEnabled && group.defaultDeliveryFee !== null
+          : group.pickupEnabled
+        if (!current || !valid) {
+          next[group.storeId] = group.deliveryEnabled && group.defaultDeliveryFee !== null ? 'delivery' : 'pickup'
+          changed = true
+        }
+      }
+      return changed ? next : previous
+    })
+  },[checkoutGroups])
+  const deliveryTotal = checkoutGroups.reduce((sum,group) =>
+    sum + (fulfilmentByStore[group.storeId] === 'delivery' ? Number(group.defaultDeliveryFee ?? 0) : 0),0)
+  const checkoutTotal = subtotal + deliveryTotal
+  const checkoutMinimumsMet = checkoutGroups.every(group =>
+    group.minimumOrderAmount === null || group.subtotal >= group.minimumOrderAmount)
+  const checkoutOptionsValid = checkoutGroups.every(group =>
+    (fulfilmentByStore[group.storeId] === 'delivery' && group.deliveryEnabled && group.defaultDeliveryFee !== null)
+    || (fulfilmentByStore[group.storeId] === 'pickup' && group.pickupEnabled))
+  const needsDeliveryAddress = checkoutGroups.some(group => fulfilmentByStore[group.storeId] === 'delivery')
+  const checkoutIsSample = checkoutGroups.some(group => group.storeId === '__sample__' || group.lines.some(line => line.product.priceSource !== 'retailer'))
 
   if (page === 'marketplace') return <ShopperMarketplace onSelectStore={props.onSelectStore} onSell={props.onSell}/>
   if (page === 'orders') return <ShopperOrders householdId={household?.id} signedIn={signedIn} onSignIn={props.onSignIn}/>
@@ -323,6 +377,69 @@ export default function ShopperPages(props: Props) {
     </section>
   }
 
+  if (page === 'checkout') {
+    if (!signedIn) return <section className="shopper-workspace checkout-workspace">
+      <PageHeading eyebrow="SECURE CHECKOUT" title="Your checkout is ready to review" description="Sign in to connect this checkout to your household account." action={<button className="workspace-light-button" onClick={() => props.onChangePage('basket')}><ArrowLeft size={15}/> Back to basket</button>}/>
+      <div className="checkout-empty"><ShoppingBasket size={32}/><b>Sign in to continue</b><span>Your order and delivery details will be linked to your household account.</span><button className="workspace-primary-button" onClick={props.onSignIn}>Sign in or create account <ArrowRight size={15}/></button></div>
+    </section>
+    return <section className="shopper-workspace checkout-workspace">
+      <PageHeading eyebrow="ONE SECURE CHECKOUT" title="Review your order" description="Choose fulfilment for each merchant. You will have one payment step for the combined total, with a separate order sent to each business." action={<button className="workspace-light-button" onClick={() => props.onChangePage('basket')}><ArrowLeft size={15}/> Edit basket</button>}/>
+      {checkoutIsSample && <div className="checkout-alert"><b>Sample basket</b><span>This basket contains demonstration catalogue items. Replace them with published merchant products before a real checkout can be created.</span></div>}
+      <div className="checkout-layout">
+        <div className="checkout-main-column">
+          <section className="checkout-panel">
+            <header><span>01</span><div><h2>Fulfilment by business</h2><p>Each selected business manages its own delivery and collection options.</p></div></header>
+            {checkoutGroups.map(group=><article className="checkout-merchant" key={group.storeId}>
+              <div className="checkout-merchant-heading"><div><small>{group.retailerName}</small><b>{group.storeName}</b></div><span>{group.lines.length} item{group.lines.length===1?'':'s'}</span></div>
+              <div className="checkout-merchant-lines">{group.lines.map(line=><div key={line.product.id}><span>{line.quantity} × {line.product.name}</span><b>{money(line.product.price*line.quantity)}</b></div>)}</div>
+              <div className="checkout-fulfilment-choice">
+                <label className={group.deliveryEnabled && group.defaultDeliveryFee!==null?'':'disabled'}>
+                  <input type="radio" name={'fulfilment-'+group.storeId} checked={fulfilmentByStore[group.storeId]==='delivery'} disabled={!group.deliveryEnabled||group.defaultDeliveryFee===null} onChange={() => setFulfilmentByStore(old=>({...old,[group.storeId]:'delivery'}))}/>
+                  <span><Truck size={16}/><b>Home delivery</b><small>{group.deliveryEnabled ? group.defaultDeliveryFee===null?'Delivery fee not configured':money(group.defaultDeliveryFee) : 'Not enabled by this business'}</small></span>
+                </label>
+                <label className={group.pickupEnabled?'':'disabled'}>
+                  <input type="radio" name={'fulfilment-'+group.storeId} checked={fulfilmentByStore[group.storeId]==='pickup'} disabled={!group.pickupEnabled} onChange={() => setFulfilmentByStore(old=>({...old,[group.storeId]:'pickup'}))}/>
+                  <span><MapPin size={16}/><b>Store pickup</b><small>{group.pickupEnabled?'Collect from this location':'Not available'}</small></span>
+                </label>
+              </div>
+              {group.minimumOrderAmount!==null&&group.subtotal<group.minimumOrderAmount&&<p className="checkout-warning">This store requires at least {money(group.minimumOrderAmount)}. Add {money(group.minimumOrderAmount-group.subtotal)} to continue.</p>}
+            </article>)}
+            {!checkoutGroups.length && <div className="checkout-empty"><ShoppingBasket size={27}/><b>Your basket is empty</b><button onClick={()=>props.onChangePage('marketplace')}>Explore businesses <ArrowRight size={14}/></button></div>}
+          </section>
+          {needsDeliveryAddress && <section className="checkout-panel">
+            <header><span>02</span><div><h2>Delivery details</h2><p>This address will be shared with the merchants fulfilling delivery orders.</p></div></header>
+            <div className="checkout-address-form">
+              <label>Delivery address<input value={checkoutAddress} onChange={event=>setCheckoutAddress(event.target.value)} placeholder="Street, building, neighbourhood and city"/></label>
+              <label>Contact phone<input value={checkoutPhone} onChange={event=>setCheckoutPhone(event.target.value)} placeholder="+255…"/></label>
+              <label>Delivery instructions (optional)<textarea value={checkoutInstructions} onChange={event=>setCheckoutInstructions(event.target.value)} rows={3} placeholder="Gate details, floor, landmark or other delivery instructions"/></label>
+            </div>
+          </section>}
+          <section className="checkout-panel">
+            <header><span>{needsDeliveryAddress?'03':'02'}</span><div><h2>One payment method</h2><p>Choose how you would like to pay for the combined checkout.</p></div></header>
+            <div className="checkout-payment-options">
+              <label className={paymentMethod==='mobile_money'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='mobile_money'} onChange={()=>setPaymentMethod('mobile_money')}/><span><Wallet size={18}/><b>Mobile money</b><small>M-Pesa and supported mobile wallets</small></span></label>
+              <label className={paymentMethod==='card'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='card'} onChange={()=>setPaymentMethod('card')}/><span><CreditCard size={18}/><b>Card</b><small>Visa and supported bank cards</small></span></label>
+              <label className={paymentMethod==='bank_transfer'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='bank_transfer'} onChange={()=>setPaymentMethod('bank_transfer')}/><span><Building2 size={18}/><b>Bank payment</b><small>Supported bank transfer options</small></span></label>
+            </div>
+            <div className="checkout-payment-notice"><ShieldCheck size={17}/><span>Payment details are handled by a secure payment provider. Solo Basket will not ask you to type your card PIN or security code into this page.</span></div>
+          </section>
+        </div>
+        <aside className="checkout-summary">
+          <span className="workspace-kicker">ORDER SUMMARY</span><h2>{count} items · {checkoutGroups.length} businesses</h2>
+          {checkoutGroups.map(group=><div className="checkout-summary-row" key={group.storeId}><span>{group.retailerName}</span><b>{money(group.subtotal)}</b></div>)}
+          <div className="checkout-summary-row"><span>Products subtotal</span><b>{money(subtotal)}</b></div>
+          <div className="checkout-summary-row"><span>Delivery total</span><b>{money(deliveryTotal)}</b></div>
+          <div className="checkout-summary-total"><span>Total</span><b>{money(checkoutTotal)}</b></div>
+          <button className="workspace-primary-button" disabled title="Secure payment is not activated until a payment provider and merchant settlement account are connected.">Pay securely · {money(checkoutTotal)} <ArrowRight size={16}/></button>
+          <div className="checkout-provider-pending"><Clock3 size={16}/><span><b>Secure payment connection pending</b><small>Your payment method selection is saved in this review. Payment and order submission will activate after the gateway is configured.</small></span></div>
+          {!checkoutMinimumsMet && <p className="checkout-warning">One or more merchant minimums have not been reached.</p>}
+          {!checkoutOptionsValid && <p className="checkout-warning">Select an available fulfilment option for every business.</p>}
+          {needsDeliveryAddress && (!checkoutAddress.trim() || !checkoutPhone.trim()) && <p className="checkout-warning">Add a delivery address and contact phone to finish the review.</p>}
+          <button className="workspace-light-button" onClick={()=>props.onChangePage('basket')}>Return to basket</button>
+        </aside>
+      </div>
+    </section>
+  }
   if (page === 'basket') {
     const merchantGroups = Array.from(props.basketLines.reduce((groups,line) => {
       const current = groups.get(line.storeId) ?? {
@@ -369,7 +486,7 @@ export default function ShopperPages(props: Props) {
           {merchantGroups.map(group=><div className="workspace-total-row" key={group.storeId}><span>{group.retailerName}</span><b>{money(group.subtotal)}</b></div>)}
           <div className="workspace-total-row total"><span>Products subtotal</span><b>{money(subtotal)}</b></div>
           <div className="workspace-checkout-honesty"><b>One checkout session is being prepared</b><span>Each merchant receives its own order. Delivery fees, final availability and payment totals must be confirmed by the connected businesses and payment provider.</span></div>
-          <button className="workspace-primary-button" disabled title="Unified payment activation requires a connected payment gateway and merchant settlement setup.">Continue to secure checkout <ArrowRight size={15}/></button>
+          <button className="workspace-primary-button" onClick={() => props.onChangePage('checkout')}>Review checkout <ArrowRight size={15}/></button>
           <p className="workspace-subnote">No payment is taken and no order is submitted from this screen yet.</p>
           {budgetTarget>0?<div className={`workspace-budget-card ${budgetState}`}><div className="workspace-budget-heading"><span>Household budget</span><b>{Math.round(progress)}%</b></div><div className="workspace-budget-track"><span style={{width:`${progress}%`}}/></div><div className="workspace-budget-values"><span>Spent {money(subtotal)}</span><b>{remaining<0?money(Math.abs(remaining))+' over':money(Math.max(0,remaining))+' left'}</b></div></div>:<button className="workspace-light-button" onClick={props.onEditHousehold}>Set a household budget</button>}
         </aside>
