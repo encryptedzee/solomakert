@@ -95,20 +95,6 @@ useEffect(()=>{if(!signedIn){try{window.localStorage.setItem(GUEST_MEAL_PLANS_KE
 const basketDialogRef=useDialogAccessibility<HTMLElement>(showBasket);
 const planDialogRef=useDialogAccessibility<HTMLElement>(showPlanPreview);
 const selectedProduct=catalogueProducts.find(product=>product.id===selectedProductId)??null;
-const selectedProductOptionIds=selectedProduct
-  ? (selectedProduct.optionGroups??[]).flatMap(group=>selectedProductOptionsByGroup[group.id]??[])
-  : [];
-const selectedProductOptions=selectedProduct
-  ? getSelectedOptions(selectedProduct,currentBasketKey)
-  : [];
-const selectedProductOptionDelta=selectedProductOptions.reduce((sum,option)=>sum+option.priceDelta,0);
-const selectedProductOptionsValid=selectedProduct
-  ? (selectedProduct.optionGroups??[]).every(group=>{
-      const selectedCount=(selectedProductOptionsByGroup[group.id]??[]).length;
-      const minimum=Math.max(group.minimumSelected,group.isRequired?1:0);
-      return selectedCount>=minimum&&selectedCount<=group.maximumSelected;
-    })
-  : true;
 const productDialogRef=useDialogAccessibility<HTMLElement>(Boolean(selectedProduct));
 useEffect(()=>{if(!showBasket&&!showAccount&&!showHousehold&&!showPlanPreview&&!selectedProductId)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==='Escape'){setShowBasket(false);setShowAccount(false);setShowHousehold(false);setShowPlanPreview(false);setSelectedProductId(null);setShowAccountMenu(false);}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[showBasket,showAccount,showHousehold,showPlanPreview,selectedProductId]);
 const savedStorageKey=signedIn&&account.session?.user?`solo-basket:saved-products:v1:${account.session.user.id}`:'solo-basket:saved-products:v1:guest';
@@ -263,7 +249,7 @@ useEffect(()=>{
           id=restored.basketId;
           nextIds[storeId]=id;
         }
-        await account.persistBasket(id,quantities,productList);
+        await account.persistBasket(id,quantities,productList,selectedOptionsByStoreId[storeId]??{});
       }
       setBasketIdsByStore(nextIds);
       setSnapshotOwnerId(userId);
@@ -284,6 +270,20 @@ const getSelectedOptions=(product:Product,storeId:string)=>{
 const getProductUnitPrice=(product:Product,storeId:string)=>{
   return product.price+getSelectedOptions(product,storeId).reduce((sum,option)=>sum+option.priceDelta,0);
 };
+const selectedProductOptionIds=selectedProduct
+  ? (selectedProduct.optionGroups??[]).flatMap(group=>selectedProductOptionsByGroup[group.id]??[])
+  : [];
+const selectedProductOptions=selectedProduct
+  ? getSelectedOptions(selectedProduct,currentBasketKey)
+  : [];
+const selectedProductOptionDelta=selectedProductOptions.reduce((sum,option)=>sum+option.priceDelta,0);
+const selectedProductOptionsValid=selectedProduct
+  ? (selectedProduct.optionGroups??[]).every(group=>{
+      const selectedCount=(selectedProductOptionsByGroup[group.id]??[]).length;
+      const minimum=Math.max(group.minimumSelected,group.isRequired?1:0);
+      return selectedCount>=minimum&&selectedCount<=group.maximumSelected;
+    })
+  : true;
 const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0);
 const activeCount=Object.values(basket).reduce((sum,quantity)=>sum+quantity,0);
 const activeSubtotal=basketItems.reduce((sum,product)=>sum+getProductUnitPrice(product,currentBasketKey)*basket[product.id],0);
