@@ -293,7 +293,7 @@ export function useShopperAccount() {
     }
     const storeIds = Object.keys(productsByStore).filter(id => /^[0-9a-f-]{36}$/i.test(id))
     if (!storeIds.length) {
-      return { basketIds: {} as Record<string, string>, baskets: {} as Record<string, Record<string, number>> }
+      return { basketIds: {} as Record<string, string>, baskets: {} as Record<string, Record<string, number>>, selectedOptionsByStore: {} as Record<string, Record<string, string[]>> }
     }
 
     const { data: basketRows, error: basketError } = await supabase
@@ -313,7 +313,7 @@ export function useShopperAccount() {
     }
     const chosen = Array.from(latestByStore.values())
     const basketIds = Object.fromEntries(chosen.map(row => [row.store_id, row.id]))
-    if (!chosen.length) return { basketIds, baskets: {} as Record<string, Record<string, number>> }
+    if (!chosen.length) return { basketIds, baskets: {} as Record<string, Record<string, number>>, selectedOptionsByStore: {} as Record<string, Record<string, string[]>> }
 
     const { data: itemRows, error: itemError } = await supabase
       .from('basket_items')
