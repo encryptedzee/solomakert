@@ -174,8 +174,10 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
   for (const product of liveProductRows) {
     const key = (product.storeId ?? '') + ':' + (product.retailerProductId ?? '')
     const snapshot = latestInventory.get(key)
-    product.availability = snapshot?.availability ?? 'unknown'
-    product.quantityAvailable = snapshot?.quantity_available ?? null
+    const observedMs = snapshot ? new Date(snapshot.observed_at).getTime() : 0
+    const isFresh = Number.isFinite(observedMs) && observedMs > 0 && Date.now() - observedMs <= 24 * 60 * 60 * 1000
+    product.availability = isFresh ? snapshot!.availability : 'unknown'
+    product.quantityAvailable = isFresh ? snapshot!.quantity_available : null
     product.inventoryObservedAt = snapshot?.observed_at ?? null
   }
 
