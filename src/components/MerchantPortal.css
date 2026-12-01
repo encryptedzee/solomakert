@@ -238,3 +238,29 @@
 .merchant-form-label input:focus,.merchant-form-label textarea:focus{border-color:#8db99a;box-shadow:0 0 0 3px #e8f3eb}
 .merchant-location-row .merchant-small-action{margin-left:4px}
 @media(max-width:620px){.merchant-fulfilment-options{grid-template-columns:1fr}.merchant-location-row{flex-wrap:wrap}.merchant-location-row>div{min-width:calc(100% - 60px)}.merchant-location-row .merchant-small-action{margin-left:auto}}
+
+.merchant-api-panel{display:flex;flex-direction:column;gap:14px}
+.merchant-api-key-form{display:flex;align-items:flex-end;gap:10px}
+.merchant-api-key-form label{display:flex;flex:1;flex-direction:column;gap:6px;color:#5d6d62;font-size:10px;font-weight:700}
+.merchant-api-key-form input{width:100%;min-height:39px;border:1px solid #e2e9e3;border-radius:8px;background:#fff;padding:9px 11px;color:#31463a;font:500 11px 'DM Sans';outline:none}
+.merchant-api-key-form input:focus{border-color:#8db99a;box-shadow:0 0 0 3px #e8f3eb}
+.merchant-issued-key{display:flex;flex-direction:column;align-items:flex-start;gap:9px;border:1px solid #e6dfbd;background:#fffaf0;border-radius:10px;padding:13px}
+.merchant-issued-key>div{display:flex;flex-direction:column;gap:4px}
+.merchant-issued-key b{font-size:11px;color:#765b22}
+.merchant-issued-key small{font-size:9px;color:#917c50;line-height:1.45}
+.merchant-issued-key code{display:block;width:100%;padding:10px;border-radius:7px;background:#fff;color:#4c493e;border:1px solid #eee5ce;overflow-wrap:anywhere;font-size:10px;user-select:all}
+.merchant-issued-key>button{align-self:flex-start}
+.merchant-api-key-list{display:flex;flex-direction:column;gap:8px}
+.merchant-api-key-list article{display:flex;align-items:center;gap:10px;border:1px solid #e8eee9;border-radius:9px;padding:11px}
+.merchant-api-key-list article>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
+.merchant-api-key-list article b{font-size:10px;color:#3c5142}
+.merchant-api-key-list article code{font-size:9px;color:#50755a}
+.merchant-api-key-list article small{font-size:8px;color:#8c9990;line-height:1.4;overflow-wrap:anywhere}
+.merchant-small-action.danger{background:#fff0ef;color:#a34e47}
+.merchant-api-docs{border-top:1px solid #edf1ed;padding-top:12px}
+.merchant-api-docs summary{font-size:10px;font-weight:700;color:#45644e;cursor:pointer}
+.merchant-api-docs p{font-size:9px;line-height:1.5;color:#859188}
+.merchant-api-docs>code{display:block;overflow-wrap:anywhere;padding:9px;border-radius:7px;background:#f2f6f2;color:#3d5d46;font-size:9px}
+.merchant-api-docs pre{overflow:auto;max-width:100%;padding:11px;border-radius:8px;background:#192f24;color:#e2eee5;font-size:9px;line-height:1.55;white-space:pre-wrap}
+.merchant-api-docs>small{font-size:8px;color:#849188;line-height:1.5;display:block}
+@media(max-width:620px){.merchant-api-key-form{align-items:stretch;flex-direction:column}.merchant-api-key-form .merchant-primary{width:100%}.merchant-api-key-list article{align-items:flex-start;flex-wrap:wrap}.merchant-api-key-list article>div{flex-basis:100%}.merchant-issued-key>button{width:100%;justify-content:center}}
