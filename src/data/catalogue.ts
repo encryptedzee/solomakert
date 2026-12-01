@@ -21,6 +21,10 @@ export type Product = {
 // Demonstration catalogue only. Retailer-supplied product identifiers and prices
 // replace these fixtures when an active store publishes an authorised catalogue.
 export const products: Product[] = [
+  { id: 'demo:9', name: 'Fresh Tomatoes', detail: '(1kg)', price: 2500, unit: '1kg', category: 'Fresh produce', image: '/approved-assets/product-tomatoes.webp', badge: 'Popular', searchTerms: ['nyanya', 'tomato'], priceSource: 'sample' },
+  { id: 'demo:10', name: 'Bananas', detail: '(1kg)', price: 2000, unit: '1kg', category: 'Fresh produce', image: '/approved-assets/product-bananas.webp', searchTerms: ['ndizi', 'banana'], priceSource: 'sample' },
+  { id: 'demo:11', name: 'Whole Milk', detail: '(1 Litre)', price: 3500, unit: '1 litre', category: 'Dairy & eggs', image: '/approved-assets/product-milk.webp', searchTerms: ['maziwa', 'milk'], priceSource: 'sample' },
+  { id: 'demo:12', name: 'White Bread', detail: '(400g)', price: 1800, unit: '400g', category: 'Bakery', image: '/approved-assets/product-bread.webp', searchTerms: ['mkate', 'bread'], priceSource: 'sample' },
   { id: 'demo:1', name: 'Fresh avocados', detail: 'Ripe · locally sourced', price: 2500, unit: 'each', category: 'Fresh produce', image: '/products/avocados.svg', badge: 'Popular', searchTerms: ['parachichi'], priceSource: 'sample' },
   { id: 'demo:2', name: 'Farm eggs', detail: 'Tray of 6 · Grade A', price: 4200, unit: '6 pack', category: 'Dairy & eggs', image: '/products/eggs.svg', searchTerms: ['mayai'], priceSource: 'sample' },
   { id: 'demo:3', name: 'Whole milk', detail: 'Fresh dairy · 1 litre', price: 3200, unit: '1 litre', category: 'Dairy & eggs', image: '/products/milk.svg', searchTerms: ['maziwa'], priceSource: 'sample' },
