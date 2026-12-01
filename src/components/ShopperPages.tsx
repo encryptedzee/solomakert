@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
   Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
-  Wallet, Heart, ChevronRight, LogOut, ChefHat,
+  Wallet, Heart, ChevronRight, LogOut, ChefHat, Truck, MapPin,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
 import { supabase } from '../lib/supabase'
@@ -151,12 +151,13 @@ export default function ShopperPages(props: Props) {
   const [settingsBusy, setSettingsBusy] = useState(false)
 
   useEffect(() => {
-    if (page !== 'plan' || !supabase) return
+    const client = supabase
+    if (page !== 'plan' || !client) return
     let cancelled = false
     setRecipesLoading(true)
     setRecipesError('')
     const loadPublishedRecipes = async () => {
-      const { data, error } = await supabase
+      const { data, error } = await client
         .from('recipes')
         .select('id,title,description,meal_type,prep_minutes,cook_minutes,default_servings,instructions,image_urls,recipe_ingredients(ingredient_name,quantity,unit,product_id,is_optional)')
         .eq('status','published')
