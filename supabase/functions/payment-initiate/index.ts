@@ -281,7 +281,7 @@ Deno.serve(async (req: Request) => {
       customer: {
         email: auth.user.email,
         name: safeName(auth.user),
-        ...(phone ? { phonenumber: phone } : {}),
+        ...(phone ? { phone_number: phone } : {}),
       },
       customizations: {
         title: "Solo Basket",
