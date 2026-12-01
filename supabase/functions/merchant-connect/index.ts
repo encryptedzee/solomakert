@@ -192,7 +192,6 @@ async function upsertCatalogProduct(key: ApiKeyRow, body: Record<string, unknown
   if (listingLookupError) throw listingLookupError;
 
   let productId: string | null = existingListing?.product_id ?? null;
-  const mayUpdateGlobalProduct = Boolean(existingListing?.product_id);
   if (!productId && gtin) {
     const { data: globalProduct, error: gtinError } = await admin
       .from("product_catalog")
@@ -213,10 +212,11 @@ async function upsertCatalogProduct(key: ApiKeyRow, body: Record<string, unknown
     is_active: true,
   };
 
-  if (productId && mayUpdateGlobalProduct) {
-    const { error } = await admin.from("product_catalog").update(catalogFields).eq("id", productId);
-    if (error) throw error;
-  } else if (!productId) {
+  // product_catalog is shared across the marketplace. A merchant connector
+  // may create a global record when no match exists, but must never overwrite
+  // a shared record that another retailer may also reference. Merchant-owned
+  // display names, images and attributes are stored on retailer_products.
+  if (!productId) {
     const { data, error } = await admin.from("product_catalog").insert(catalogFields).select("id").single();
     if (error || !data) throw error ?? new Error("Could not create the global product record.");
     productId = data.id;
