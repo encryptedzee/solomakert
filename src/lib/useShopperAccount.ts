@@ -3,10 +3,12 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 
 export type ShopperProduct = {
-  id: number
+  id: string
   name: string
   price: number
   unit: string
+  productId?: string
+  retailerProductId?: string
 }
 
 export type HouseholdProfile = {
@@ -183,31 +185,36 @@ export function useShopperAccount() {
 
     const { data: rows, error } = await supabase
       .from('basket_items')
-      .select('client_product_key, product_name_snapshot, quantity')
+      .select('client_product_key, product_id, retailer_product_id, product_name_snapshot, quantity')
       .eq('basket_id', basketId)
     if (error) throw error
 
-    const restored: Record<number, number> = {}
+    const restored: Record<string, number> = {}
     for (const row of rows ?? []) {
-      const byStableKey = row.client_product_key
-        ? products.find(product => row.client_product_key === `demo:${product.id}`)
-        : undefined
-      const product = byStableKey ?? products.find(item => item.name === row.product_name_snapshot)
-      if (product) restored[product.id] = (restored[product.id] ?? 0) + Number(row.quantity)
+      const product = products.find(item =>
+        (row.client_product_key && item.id === row.client_product_key)
+        || (row.retailer_product_id && item.retailerProductId === row.retailer_product_id)
+        || (row.product_id && item.productId === row.product_id)
+        || (!row.client_product_key && !row.product_id && !row.retailer_product_id
+          && item.name === row.product_name_snapshot)
+      )
+      if (product) restored[product.id] = Math.min(99, (restored[product.id] ?? 0) + Number(row.quantity))
     }
     return { basketId, basket: restored }
   }, [household, session])
 
   const persistBasket = useCallback(async (
     basketId: string,
-    basket: Record<number, number>,
+    basket: Record<string, number>,
     products: ShopperProduct[],
   ) => {
     if (!supabase) throw new Error('Supabase is not configured.')
     const items = products
       .filter(product => (basket[product.id] ?? 0) > 0)
       .map(product => ({
-        client_product_key: `demo:${product.id}`,
+        client_product_key: product.id,
+        product_id: product.productId ?? null,
+        retailer_product_id: product.retailerProductId ?? null,
         product_name_snapshot: product.name,
         quantity: basket[product.id],
         unit: product.unit,
