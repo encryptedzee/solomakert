@@ -145,6 +145,40 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
     return { products: [], productsByStore: {}, stores: [], source: 'sample', message: 'No active retailer catalogue is published yet. Showing clearly labelled sample products.' }
   }
 
+  const liveProductRows = Array.from(productsByStore.values())
+  const retailerProductIds = Array.from(new Set(liveProductRows.flatMap(product => product.retailerProductId ? [product.retailerProductId] : [])))
+  const storeIds = Array.from(new Set(liveProductRows.flatMap(product => product.storeId ? [product.storeId] : [])))
+  const latestInventory = new Map<string, { availability: 'in_stock' | 'low_stock' | 'out_of_stock' | 'unknown'; quantity_available: number | null; observed_at: string }>()
+  if (retailerProductIds.length && storeIds.length) {
+    const { data: inventoryRows, error: inventoryError } = await supabase
+      .from('inventory_snapshots')
+      .select('retailer_product_id,store_id,availability,quantity_available,observed_at')
+      .in('retailer_product_id', retailerProductIds)
+      .in('store_id', storeIds)
+      .order('observed_at', { ascending: false })
+    if (inventoryError) throw inventoryError
+    for (const row of inventoryRows ?? []) {
+      const key = row.store_id + ':' + row.retailer_product_id
+      if (!latestInventory.has(key)) {
+        const status = ['in_stock','low_stock','out_of_stock','unknown'].includes(row.availability)
+          ? row.availability as 'in_stock' | 'low_stock' | 'out_of_stock' | 'unknown'
+          : 'unknown'
+        latestInventory.set(key, {
+          availability: status,
+          quantity_available: row.quantity_available === null ? null : Number(row.quantity_available),
+          observed_at: row.observed_at,
+        })
+      }
+    }
+  }
+  for (const product of liveProductRows) {
+    const key = (product.storeId ?? '') + ':' + (product.retailerProductId ?? '')
+    const snapshot = latestInventory.get(key)
+    product.availability = snapshot?.availability ?? 'unknown'
+    product.quantityAvailable = snapshot?.quantity_available ?? null
+    product.inventoryObservedAt = snapshot?.observed_at ?? null
+  }
+
   const productGroups: Record<string, Product[]> = {}
   for (const product of productsByStore.values()) {
     const storeId = product.storeId ?? ''
