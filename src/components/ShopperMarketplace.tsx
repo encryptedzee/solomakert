@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowRight, Building2, Clock3, MapPin, Search, ShoppingBag, ShoppingBasket,
+  ArrowRight, Building2, Clock3, MapPin, Search, ShoppingBasket,
   Store, Utensils, Shirt, Smartphone, Sparkles, House, Briefcase, Package,
   RefreshCw, CheckCircle2, MapPinned,
 } from 'lucide-react'
