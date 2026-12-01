@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
   Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
   Wallet, Heart, ChevronRight, LogOut, ChefHat,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
+import { supabase } from '../lib/supabase'
 import ShopperMarketplace from './ShopperMarketplace'
 import ShopperOrders from './ShopperOrders'
 import './MarketplaceOrders.css'
@@ -54,20 +55,24 @@ function packsForRequirement(product: Product, requirement: MeasuredAmount): num
   return Math.max(1, Math.ceil(requirement.value / pack.value))
 }
 
+type RecipeIngredient = MealIngredient & { productId?: string; isOptional?: boolean }
 type Recipe = {
   id: string
   name: string
   description: string
   slot: PlannedMealRecord['meal_slot']
   image: string
-  ingredients: MealIngredient[]
+  ingredients: RecipeIngredient[]
   duration: number
+  baseServings: number
+  source: 'sample' | 'merchant'
+  instructions: string[]
 }
-const recipes: Recipe[] = [
-  { id: 'veg-rice', name: 'Vegetable rice', description: 'A simple family rice bowl with fresh vegetables', slot: 'lunch', image: '/approved-assets/meal-planner.webp', duration: 30, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Fresh Tomatoes', quantity: 0.25, unit: 'kg' }, { name: 'Baby spinach', quantity: 100, unit: 'g' }] },
-  { id: 'tomato-eggs', name: 'Tomato & eggs', description: 'A quick, filling breakfast or light supper', slot: 'breakfast', image: '/approved-assets/product-tomatoes.webp', duration: 15, ingredients: [{ name: 'Farm eggs', quantity: 6, unit: 'each' }, { name: 'Fresh Tomatoes', quantity: 0.25, unit: 'kg' }, { name: 'White Bread', quantity: 400, unit: 'g' }] },
-  { id: 'milk-oats', name: 'Milk & oats', description: 'A warm breakfast made from everyday staples', slot: 'breakfast', image: '/approved-assets/product-milk.webp', duration: 10, ingredients: [{ name: 'Whole Milk', quantity: 0.5, unit: 'litre' }, { name: 'Rolled oats', quantity: 250, unit: 'g' }, { name: 'Bananas', quantity: 200, unit: 'g' }] },
-  { id: 'greens-rice', name: 'Rice with greens', description: 'Rice served with a side of leafy greens', slot: 'dinner', image: '/approved-assets/meal-planner.webp', duration: 25, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Baby spinach', quantity: 100, unit: 'g' }, { name: 'Fresh Tomatoes', quantity: 0.2, unit: 'kg' }] },
+const sampleRecipes: Recipe[] = [
+  { id: 'veg-rice', name: 'Vegetable rice', description: 'A simple family rice bowl with fresh vegetables', slot: 'lunch', image: '/approved-assets/meal-planner.webp', duration: 30, baseServings: 2, source: 'sample', instructions: [], ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Fresh Tomatoes', quantity: 0.25, unit: 'kg' }, { name: 'Baby spinach', quantity: 100, unit: 'g' }] },
+  { id: 'tomato-eggs', name: 'Tomato & eggs', description: 'A quick, filling breakfast or light supper', slot: 'breakfast', image: '/approved-assets/product-tomatoes.webp', duration: 15, baseServings: 2, source: 'sample', instructions: [], ingredients: [{ name: 'Farm eggs', quantity: 6, unit: 'each' }, { name: 'Fresh Tomatoes', quantity: 0.25, unit: 'kg' }, { name: 'White Bread', quantity: 400, unit: 'g' }] },
+  { id: 'milk-oats', name: 'Milk & oats', description: 'A warm breakfast made from everyday staples', slot: 'breakfast', image: '/approved-assets/product-milk.webp', duration: 10, baseServings: 2, source: 'sample', instructions: [], ingredients: [{ name: 'Whole Milk', quantity: 0.5, unit: 'litre' }, { name: 'Rolled oats', quantity: 250, unit: 'g' }, { name: 'Bananas', quantity: 200, unit: 'g' }] },
+  { id: 'greens-rice', name: 'Rice with greens', description: 'Rice served with a side of leafy greens', slot: 'dinner', image: '/approved-assets/meal-planner.webp', duration: 25, baseServings: 2, source: 'sample', instructions: [], ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Baby spinach', quantity: 100, unit: 'g' }, { name: 'Fresh Tomatoes', quantity: 0.2, unit: 'kg' }] },
 ]
 
 type MealInput = {
@@ -134,12 +139,67 @@ export default function ShopperPages(props: Props) {
   const [planDate, setPlanDate] = useState(localDate())
   const [planSlot, setPlanSlot] = useState<PlannedMealRecord['meal_slot']>('dinner')
   const [servings, setServings] = useState(household?.household_size ?? 2)
-  const [selectedRecipe, setSelectedRecipe] = useState(recipes[0].id)
+  const [merchantRecipes, setMerchantRecipes] = useState<Recipe[]>([])
+  const [recipesLoading, setRecipesLoading] = useState(false)
+  const [recipesError, setRecipesError] = useState('')
+  const recipes = merchantRecipes.length ? merchantRecipes : sampleRecipes
+  const [selectedRecipe, setSelectedRecipe] = useState(sampleRecipes[0].id)
   const [savingMeal, setSavingMeal] = useState(false)
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [settingsBusy, setSettingsBusy] = useState(false)
+
+  useEffect(() => {
+    if (page !== 'plan' || !supabase) return
+    let cancelled = false
+    setRecipesLoading(true)
+    setRecipesError('')
+    const loadPublishedRecipes = async () => {
+      const { data, error } = await supabase
+        .from('recipes')
+        .select('id,title,description,meal_type,prep_minutes,cook_minutes,default_servings,instructions,image_urls,recipe_ingredients(ingredient_name,quantity,unit,product_id,is_optional)')
+        .eq('status','published')
+        .order('title')
+        .limit(150)
+      if (error) throw error
+      if (cancelled) return
+      const mapped: Recipe[] = (data ?? []).map(recipe => {
+        const instructions = Array.isArray(recipe.instructions)
+          ? recipe.instructions.filter((step): step is string => typeof step === 'string')
+          : []
+        const images = Array.isArray(recipe.image_urls)
+          ? recipe.image_urls.filter((url): url is string => typeof url === 'string')
+          : []
+        return {
+          id: recipe.id,
+          name: recipe.title,
+          description: recipe.description ?? 'Published recipe from a connected Solo Basket business.',
+          slot: (['breakfast','lunch','dinner','snack'].includes(recipe.meal_type) ? recipe.meal_type : 'dinner') as PlannedMealRecord['meal_slot'],
+          image: images.find(url => /^https:\/\//i.test(url)) ?? '/approved-assets/meal-planner.webp',
+          duration: Number(recipe.prep_minutes ?? 0) + Number(recipe.cook_minutes ?? 0),
+          baseServings: recipe.default_servings,
+          source: 'merchant',
+          instructions,
+          ingredients: (recipe.recipe_ingredients ?? []).map(ingredient => ({
+            name: ingredient.ingredient_name,
+            quantity: Number(ingredient.quantity),
+            unit: ingredient.unit,
+            productId: ingredient.product_id ?? undefined,
+            isOptional: ingredient.is_optional,
+          })),
+        }
+      })
+      setMerchantRecipes(mapped)
+      if (mapped.length && !mapped.some(recipe => recipe.id === selectedRecipe)) setSelectedRecipe(mapped[0].id)
+    }
+    void loadPublishedRecipes().catch(error => {
+      if (!cancelled) setRecipesError(error instanceof Error ? error.message : 'Could not load published recipes.')
+    }).finally(() => {
+      if (!cancelled) setRecipesLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [page])
 
   const savedProducts = products.filter(product => saved.includes(product.id))
   const basketProducts = products.filter(product => (basket[product.id] ?? 0) > 0)
@@ -147,7 +207,7 @@ export default function ShopperPages(props: Props) {
   const progress = budgetTarget > 0 ? Math.min(100, subtotal / budgetTarget * 100) : 0
   const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? null
   const allMeals = useMemo(() => (activePlan?.planned_meals ?? []).map(meal => ({ ...meal, planTitle: activePlan?.title ?? '', planId: activePlan?.id ?? '' })).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [activePlan])
-  const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0]
+  const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0] ?? sampleRecipes[0]
 
   if (page === 'marketplace') return <ShopperMarketplace onSelectStore={props.onSelectStore} onSell={props.onSell}/>
   if (page === 'orders') return <ShopperOrders householdId={household?.id} signedIn={signedIn} onSignIn={props.onSignIn}/>
@@ -166,7 +226,7 @@ export default function ShopperPages(props: Props) {
         meal_slot: planSlot,
         title: selectedMeal.name,
         servings,
-        ingredients: selectedMeal.ingredients.map(ingredient => ({ ...ingredient, quantity: ingredient.quantity * servings / Math.max(1, household?.household_size ?? 2) })),
+        ingredients: selectedMeal.ingredients.map(ingredient => ({ name: ingredient.name, quantity: ingredient.quantity * servings / Math.max(1, selectedMeal.baseServings), unit: ingredient.unit, ...(ingredient.productId ? { product_id: ingredient.productId } : {}) })),
       })
       setPlanMessage(`${selectedMeal.name} added to ${plan.title}.`)
     } catch (error) {
@@ -191,7 +251,8 @@ export default function ShopperPages(props: Props) {
     for (const meal of allMeals) {
       for (const ingredient of meal.ingredients) {
         const wanted = ingredient.name.toLowerCase()
-        const product = products.find(item => {
+        if (ingredient.isOptional) continue
+        const product = products.find(item => (ingredient.productId && item.productId === ingredient.productId) || (
           const name = item.name.toLowerCase()
           return name.includes(wanted) || wanted.includes(name) ||
             (wanted.includes('rice') && name.includes('rice')) ||
@@ -202,7 +263,7 @@ export default function ShopperPages(props: Props) {
             (wanted.includes('egg') && name.includes('egg')) ||
             (wanted.includes('bread') && name.includes('bread')) ||
             (wanted.includes('oat') && name.includes('oat'))
-        })
+        )})
         if (!product) { unmatched.add(ingredient.name); continue }
         const amount = measureAmount(ingredient.quantity, ingredient.unit, product.name)
         const pack = productPackAmount(product)
