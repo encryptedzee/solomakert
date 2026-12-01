@@ -988,6 +988,18 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   useEffect(() => { if (tab === 'driver') void loadDriverJobs() }, [tab, loadDriverJobs])
 
   useEffect(() => {
+    if (!trackingJobId) return
+    const stillAssignedAndOpen = driverJobs.some(job =>
+      job.id === trackingJobId && !['delivered','cancelled','failed'].includes(job.status)
+    )
+    if (!stillAssignedAndOpen) {
+      if (locationWatch.current !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatch.current)
+      locationWatch.current = null
+      setTrackingJobId(null)
+    }
+  }, [driverJobs, trackingJobId])
+
+  useEffect(() => {
     if (!supabase || !session || tab !== 'driver') return
     const channel = supabase.channel('driver-notifications-' + session.user.id)
       .on('postgres_changes', {
