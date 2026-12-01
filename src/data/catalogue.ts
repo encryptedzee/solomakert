@@ -1,3 +1,22 @@
+export type ProductOption = {
+  id: string
+  name: string
+  priceDelta: number
+  isAvailable: boolean
+  sortOrder: number
+}
+
+export type ProductOptionGroup = {
+  id: string
+  name: string
+  selectionType: 'single' | 'multiple'
+  minimumSelected: number
+  maximumSelected: number
+  isRequired: boolean
+  sortOrder: number
+  options: ProductOption[]
+}
+
 export type Product = {
   /** Stable browser key: demo:<fixture> or retailer:<retailer_products.id>. */
   id: string
@@ -15,6 +34,8 @@ export type Product = {
   storeId?: string
   currencyCode?: string
   priceSource: 'sample' | 'retailer'
+  listingType?: string
+  optionGroups?: ProductOptionGroup[]
   unitPriceLabel?: string
   availability?: 'in_stock' | 'low_stock' | 'out_of_stock' | 'unknown'
   quantityAvailable?: number | null
