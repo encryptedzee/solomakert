@@ -16,6 +16,10 @@ export type Product = {
   currencyCode?: string
   priceSource: 'sample' | 'retailer'
   unitPriceLabel?: string
+  availability?: 'in_stock' | 'low_stock' | 'out_of_stock' | 'unknown'
+  quantityAvailable?: number | null
+  inventoryObservedAt?: string | null
+
 }
 
 // Demonstration catalogue only. Retailer-supplied product identifiers and prices
