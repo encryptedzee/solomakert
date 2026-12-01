@@ -15,6 +15,7 @@ export type Product = {
   storeId?: string
   currencyCode?: string
   priceSource: 'sample' | 'retailer'
+  unitPriceLabel?: string
 }
 
 // Demonstration catalogue only. Retailer-supplied product identifiers and prices
