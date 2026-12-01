@@ -937,19 +937,61 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
 
   const [driverJobs, setDriverJobs] = useState<DeliveryRow[]>([])
   const [driverOrders, setDriverOrders] = useState<OrderRow[]>([])
+  const [driverNotifications, setDriverNotifications] = useState<Database['public']['Tables']['user_notifications']['Row'][]>([])
+  const [driverNotificationsBusy, setDriverNotificationsBusy] = useState(false)
+
   const loadDriverJobs = useCallback(async () => {
     if (!supabase || !session) return
-    const { data: jobs, error } = await supabase.from('delivery_jobs').select('*').eq('assigned_driver_user_id', session.user.id).order('created_at', { ascending: false })
-    if (error) { setMessage(error.message); return }
-    setDriverJobs(jobs ?? [])
-    const orderIds = (jobs ?? []).map(job => job.order_id)
+    const [jobResult, notificationResult] = await Promise.all([
+      supabase.from('delivery_jobs').select('*').eq('assigned_driver_user_id', session.user.id).order('created_at', { ascending: false }),
+      supabase.from('user_notifications').select('*').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(8),
+    ])
+    if (jobResult.error) { setMessage(jobResult.error.message); return }
+    if (notificationResult.error) { setMessage(notificationResult.error.message); return }
+    const jobs = jobResult.data ?? []
+    setDriverJobs(jobs)
+    setDriverNotifications(notificationResult.data ?? [])
+    const orderIds = jobs.map(job => job.order_id)
     if (orderIds.length) {
-      const { data: orderRows } = await supabase.from('merchant_orders').select('*').in('id', orderIds)
+      const { data: orderRows, error: orderError } = await supabase.from('merchant_orders').select('*').in('id', orderIds)
+      if (orderError) { setMessage(orderError.message); return }
       setDriverOrders(orderRows ?? [])
     } else setDriverOrders([])
   }, [session?.user.id])
 
   useEffect(() => { if (tab === 'driver') void loadDriverJobs() }, [tab, loadDriverJobs])
+
+  useEffect(() => {
+    if (!supabase || !session || tab !== 'driver') return
+    const channel = supabase.channel('driver-notifications-' + session.user.id)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'user_notifications',
+        filter: 'user_id=eq.' + session.user.id,
+      }, () => { void loadDriverJobs() })
+      .subscribe()
+    return () => { void supabase?.removeChannel(channel) }
+  }, [session?.user.id, tab, loadDriverJobs])
+
+  async function markDriverNotificationRead(notificationId: string) {
+    if (!supabase || !session) return
+    setDriverNotificationsBusy(true)
+    try {
+      const { error } = await supabase.from('user_notifications')
+        .update({ read_at: new Date().toISOString() })
+        .eq('id', notificationId)
+        .eq('user_id', session.user.id)
+      if (error) throw error
+      setDriverNotifications(current => current.map(item =>
+        item.id === notificationId ? { ...item, read_at: new Date().toISOString() } : item
+      ))
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setDriverNotificationsBusy(false)
+    }
+  }
 
   const selectedProductCount = products.length
   const activeIntegrationCount = integrations.filter(item => item.status === 'connected' || item.status === 'active').length
@@ -1014,6 +1056,18 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     <main className="merchant-driver-main">
       <div className="merchant-page-heading"><div><span className="merchant-eyebrow">DELIVERY OPERATIONS</span><h1>Driver workspace</h1><p>Your assigned deliveries and current delivery progress.</p></div><button className="merchant-secondary" onClick={() => void loadDriverJobs()}><RefreshCw size={15}/> Refresh</button></div>
       <div className="merchant-privacy-note"><ShieldCheck size={17}/><span>Location is shared only after you start it, while this page is open. Stop sharing when your shift or delivery ends.</span></div>
+      <section className="merchant-driver-notifications">
+        <div className="merchant-driver-notifications-head">
+          <div><span className="merchant-eyebrow">ASSIGNMENTS & UPDATES</span><h2>Driver updates</h2></div>
+          <span>{driverNotifications.filter(item => !item.read_at).length} unread</span>
+        </div>
+        {driverNotifications.length ? <div className="merchant-driver-notification-list">
+          {driverNotifications.map(notification => <article className={!notification.read_at ? 'merchant-driver-notification unread' : 'merchant-driver-notification'} key={notification.id}>
+            <div><b>{notification.title}</b><p>{notification.body}</p><small>{new Date(notification.created_at).toLocaleString('en-TZ',{dateStyle:'medium',timeStyle:'short'})}</small></div>
+            {!notification.read_at && <button disabled={driverNotificationsBusy} onClick={() => void markDriverNotificationRead(notification.id)}>Mark read</button>}
+          </article>)}
+        </div> : <p className="merchant-driver-notifications-empty">New delivery assignments and changes will appear here.</p>}
+      </section>
       {driverJobs.length ? driverJobs.map(job => {
         const order = driverOrders.find(item => item.id === job.order_id)
         const next: Record<string,string> = { assigned: 'driver_to_store', driver_to_store: 'collecting', collecting: 'out_for_delivery', out_for_delivery: 'delivered' }
