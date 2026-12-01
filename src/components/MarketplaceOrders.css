@@ -374,3 +374,9 @@
 .orders-notification button{flex:0 0 auto;border:1px solid #d8e4d7;border-radius:8px;background:#fff;padding:7px 9px;color:#386c43;font-size:10px;font-weight:700;cursor:pointer}
 .orders-notifications-empty{margin:0;color:#879187;font-size:11px}
 @media(max-width:600px){.orders-notifications{padding:14px}.orders-notification{gap:8px}.orders-notification button{font-size:9px;padding:6px}}
+
+.marketplace-store-location-choices{min-height:0;gap:6px}
+.marketplace-store-location-choices>button{display:flex;align-items:center;gap:7px;width:100%;min-height:32px;padding:7px 9px;border:1px solid #e5ece5;border-radius:7px;background:#fbfdfb;color:#526b58;text-align:left;font-size:9px;cursor:pointer}
+.marketplace-store-location-choices>button:hover{border-color:#9bbca2;background:#f3f8f3}
+.marketplace-store-location-choices>button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.marketplace-store-location-choices>button svg:last-child{flex:0 0 auto}
