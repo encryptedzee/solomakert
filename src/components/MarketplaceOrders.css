@@ -100,3 +100,16 @@
 .order-login-empty{margin-top:25px}
 @media(max-width:980px){.marketplace-store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.marketplace-heading,.orders-page-heading{align-items:flex-start;flex-direction:column}.marketplace-heading h1,.orders-page-heading h1{font-size:25px}.marketplace-heading .workspace-outline-button{width:100%}.marketplace-search{height:44px}.marketplace-store-grid{grid-template-columns:1fr}.marketplace-store-cover{height:135px}.marketplace-results-heading{align-items:flex-start;flex-direction:column;gap:4px}.shopper-order-card{padding:13px}.shopper-order-head{align-items:flex-start}.shopper-order-head h2{font-size:15px}.shopper-order-state{font-size:8px;padding:6px 8px}.shopper-receipt-confirmation{align-items:flex-start;flex-direction:column}.shopper-receipt-confirmation>button{width:100%}}
+
+.workspace-basket-merchant{background:#fff;border:1px solid #e4ebe5;border-radius:13px;overflow:hidden;margin-bottom:13px}
+.workspace-basket-merchant>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 15px;background:#f8fbf8;border-bottom:1px solid #edf2ed}
+.workspace-basket-merchant>header h2{font:800 14px Manrope;color:#2c4434;margin:0}
+.workspace-basket-merchant>header small{display:block;font-size:9px;color:#89968d;margin-top:4px}
+.workspace-basket-merchant>header .workspace-light-button{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.workspace-basket-merchant-items{padding:0 14px}
+.workspace-basket-merchant>footer{display:flex;align-items:center;justify-content:space-between;padding:12px 15px;border-top:1px solid #edf2ed;color:#738177;font-size:10px}
+.workspace-basket-merchant>footer b{font:800 14px Manrope;color:#304839}
+.workspace-store-fulfilment{display:flex;flex-wrap:wrap;gap:9px;padding:0 15px 12px}
+.workspace-store-fulfilment span{display:inline-flex;align-items:center;gap:5px;padding:6px 8px;border-radius:6px;background:#f2f7f2;color:#52735b;font-size:8px}
+.workspace-store-fulfilment small{width:100%;font-size:9px;color:#9a6d32}
+@media(max-width:620px){.workspace-basket-merchant>header{align-items:flex-start}.workspace-basket-merchant>header .workspace-light-button{font-size:8px;padding:7px}.workspace-basket-merchant .workspace-basket-item{flex-wrap:wrap}.workspace-basket-merchant .workspace-basket-detail{min-width:calc(100% - 75px)}.workspace-store-fulfilment{gap:5px}}
