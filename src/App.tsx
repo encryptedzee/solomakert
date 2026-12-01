@@ -34,7 +34,7 @@ useEffect(()=>{
   if(!account.household||!account.session?.user)return;
   let cancelled=false;
   setBasketReady(false);
-  account.restoreBasket(catalogueProducts).then(restored=>{
+  account.restoreBasket(catalogueProducts,liveCatalogue.selectedStoreId).then(restored=>{
     if(cancelled||!restored)return;
     const snapshot=readBasketSnapshot();
     const belongsToGuest=snapshot?.ownerUserId===null;
@@ -57,7 +57,7 @@ useEffect(()=>{
     setBasketReady(true);
   }).catch(error=>{if(!cancelled){setSyncMessage(error instanceof Error?error.message:'Could not restore your basket.');setBasketReady(true);}});
   return()=>{cancelled=true;};
-},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,catalogueProducts]);
+},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,catalogueProducts,liveCatalogue.selectedStoreId]);
 useEffect(()=>{if(basketReady)writeBasketSnapshot({ownerUserId:snapshotOwnerId,basket});},[basket,basketReady,snapshotOwnerId]);
 useEffect(()=>{
   if(!signedIn||!basketReady||!basketId||!account.session?.user)return;
