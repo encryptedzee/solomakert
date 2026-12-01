@@ -3,13 +3,13 @@ import AccountDialog from './components/AccountDialog';
 import HouseholdDialog from './components/HouseholdDialog';
 import {useShopperAccount} from './lib/useShopperAccount';
 import {readBasketSnapshot,writeBasketSnapshot} from './lib/basketStorage';
-import {ArrowRight,ChevronDown,ChevronRight,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Sparkles,Utensils,X,Trash2,ArrowDownUp,UserRound,LogOut,CalendarDays,Bookmark,House,Bell,MapPin,Headphones,Flame,Settings} from 'lucide-react';
+import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings} from 'lucide-react';
 import { products as sampleProducts } from './data/catalogue';
 import { useShopperCatalogue } from './data/useShopperCatalogue';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 export default function App(){
-const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<string,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[sort,setSort]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
+const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<string,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketId,setBasketId]=useState<string|null>(null),[syncMessage,setSyncMessage]=useState('');
 const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(()=>readBasketSnapshot()?.ownerUserId??null);
 const account=useShopperAccount();
@@ -74,8 +74,7 @@ useEffect(()=>{
   return()=>window.clearTimeout(timer);
 },[basket,basketId,basketReady,signedIn,account.session?.user.id,catalogueProducts]);
 
-const categories=useMemo(()=>['All items',...Array.from(new Set(catalogueProducts.map(product=>product.category))).sort((a,b)=>a.localeCompare(b))],[catalogueProducts]);
-const filtered=useMemo(()=>{const list=catalogueProducts.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return sort?[...list].sort((a,b)=>a.price-b.price):list},[catalogueProducts,category,query,sort,savedOnly,saved]);
+const filtered=useMemo(()=>{const list=catalogueProducts.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return list},[catalogueProducts,category,query,savedOnly,saved]);
 const visibleProducts=showAllProducts?filtered:filtered.slice(0,4);
 const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0),count=Object.values(basket).reduce((a,b)=>a+b,0),subtotal=basketItems.reduce((a,p)=>a+p.price*basket[p.id],0);
 const qty=(id:string,d:number)=>setBasket(old=>{const next={...old,[id]:Math.min(99,Math.max(0,(old[id]??0)+d))};if(!next[id])delete next[id];return next});
