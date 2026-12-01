@@ -755,44 +755,33 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     try {
       const parsedIngredients = recipeIngredientsText.split('\n').map((line,index) => {
         const [name,quantityText,unit] = line.split('|').map(value => value.trim())
-        return { name, quantity: Number(quantityText), unit, sort_order: index }
-      }).filter(item => item.name.length > 0 || Number.isFinite(item.quantity) || Boolean(item.unit))
-      const invalidIngredient = parsedIngredients.find(item => !item.name || !Number.isFinite(item.quantity) || item.quantity <= 0 || !item.unit)
+        return { ingredient_name: name, quantity: Number(quantityText), unit, sort_order: index }
+      }).filter(item => item.ingredient_name.length > 0 || Number.isFinite(item.quantity) || Boolean(item.unit))
+      const invalidIngredient = parsedIngredients.find(item => !item.ingredient_name || !Number.isFinite(item.quantity) || item.quantity <= 0 || !item.unit)
       if (invalidIngredient) throw new Error('Each ingredient line must use: ingredient name | quantity | unit.')
       const servings = Number(recipeServings)
       if (!Number.isInteger(servings) || servings < 1 || servings > 100) throw new Error('Enter a valid serving count.')
       const imageUrls = recipeImageUrl.trim() ? [recipeImageUrl.trim()] : []
       if (imageUrls.length && !/^https:\/\//i.test(imageUrls[0])) throw new Error('Recipe images must use a secure HTTPS image URL.')
       const instructions = recipeInstructionsText.split('\n').map(line => line.trim()).filter(Boolean)
-      const { data: createdRecipe, error } = await supabase.from('recipes').insert({
-        retailer_id: retailer.id,
-        created_by: session.user.id,
+      const recipePayload = {
         title: recipeName.trim(),
         description: recipeDescription.trim() || null,
         meal_type: recipeType,
         default_servings: servings,
-        instructions: instructions as unknown as NonNullable<Json>,
-        image_urls: imageUrls as unknown as NonNullable<Json>,
-        status: 'draft',
-      }).select('id').single()
-      if (error || !createdRecipe) throw error ?? new Error('Recipe could not be saved.')
-      if (parsedIngredients.length) {
-        const { error: ingredientError } = await supabase.from('recipe_ingredients').insert(parsedIngredients.map(item => ({
-          recipe_id: createdRecipe.id,
-          ingredient_name: item.name,
-          quantity: item.quantity,
-          unit: item.unit,
-          sort_order: item.sort_order,
-        })))
-        if (ingredientError) {
-          setMessage('Recipe was saved as a draft, but its ingredients could not be saved: ' + ingredientError.message)
-          await loadRecipes()
-          return
-        }
-      }
+        instructions,
+        image_urls: imageUrls,
+      } as unknown as Json
+      const ingredientPayload = parsedIngredients as unknown as Json
+      const { error } = await supabase.rpc('create_merchant_recipe_with_ingredients', {
+        p_retailer_id: retailer.id,
+        p_recipe: recipePayload,
+        p_ingredients: ingredientPayload,
+      })
+      if (error) throw error
       setRecipeName(''); setRecipeDescription(''); setRecipeIngredientsText(''); setRecipeInstructionsText(''); setRecipeImageUrl('')
       setRecipeServings('2')
-      setMessage('Recipe or menu item saved as a draft with its ingredient details.')
+      setMessage('Recipe or menu item saved as a draft with all ingredient details.')
       await loadRecipes()
     } catch (error) { setMessage(errorMessage(error)) }
     finally { setRecipeBusy(false) }
