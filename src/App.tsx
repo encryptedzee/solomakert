@@ -324,6 +324,64 @@ const handleSelectStore=async(nextStoreId:string)=>{
   }
   liveCatalogue.setSelectedStoreId(nextStoreId);
 };
+
+const handleCreateCheckout=async(input:{
+  idempotencyKey:string;
+  entries:Array<{
+    storeId:string;
+    fulfillmentType:'delivery'|'pickup';
+    address:string;
+    phone:string;
+    instructions:string;
+  }>;
+})=>{
+  if(!supabase)throw new Error('Checkout is unavailable because the platform database is not configured.');
+  if(!signedIn||!account.household)throw new Error('Sign in and set up your household before checkout.');
+  if(!input.entries.length)throw new Error('Your basket is empty.');
+  const checkoutBaskets:Array<Record<string,unknown>>=[];
+  const nextBasketIds={...basketIdsByStore};
+  for(const entry of input.entries){
+    if(!/^[0-9a-f-]{36}$/i.test(entry.storeId))throw new Error('Demonstration products cannot be checked out. Choose products from a connected merchant.');
+    const productList=productsByStore[entry.storeId]??[];
+    const quantities=basketByStoreId[entry.storeId]??{};
+    const selectedProducts=productList.filter(product=>(quantities[product.id]??0)>0);
+    if(!selectedProducts.length)throw new Error('One of the selected store baskets is empty. Review your basket and try again.');
+    if(selectedProducts.some(product=>product.priceSource!=='retailer'||!product.retailerProductId))throw new Error('Every item must be a currently published merchant listing before checkout.');
+    let basketId=nextBasketIds[entry.storeId];
+    if(!basketId){
+      const restored=await account.restoreBasket(productList,entry.storeId);
+      if(!restored)throw new Error('Could not prepare the saved basket for '+entry.storeId+'.');
+      basketId=restored.basketId;
+      nextBasketIds[entry.storeId]=basketId;
+    }
+    await account.persistBasket(basketId,quantities,productList);
+    const deliveryAddress=entry.fulfillmentType==='delivery'
+      ? {address_line:entry.address,phone:entry.phone,instructions:entry.instructions}
+      : {};
+    checkoutBaskets.push({
+      basket_id:basketId,
+      fulfillment_type:entry.fulfillmentType,
+      delivery_address:deliveryAddress,
+      customer_note:entry.instructions||null,
+    });
+  }
+  setBasketIdsByStore(nextBasketIds);
+  const {data,error}=await supabase.rpc('place_merchant_checkout',{
+    p_baskets:checkoutBaskets,
+    p_idempotency_key:input.idempotencyKey,
+  });
+  if(error)throw error;
+  const checkout=Array.isArray(data)?data[0]:null;
+  if(!checkout?.checkout_session_id||!checkout.checkout_code)throw new Error('The checkout service did not return a valid checkout confirmation.');
+  return {
+    checkout_session_id:checkout.checkout_session_id,
+    checkout_code:checkout.checkout_code,
+    merchant_order_count:Number(checkout.merchant_order_count),
+    subtotal:Number(checkout.subtotal),
+    delivery_total:Number(checkout.delivery_total),
+    total_amount:Number(checkout.total_amount),
+  };
+};
 const toggleSaved=(id:string)=>{const removing=saved.includes(id);setSaved(old=>removing?old.filter(x=>x!==id):[...old,id]);const product=catalogueProducts.find(item=>item.id===id);if(signedIn&&account.household&&product?.retailerProductId){(removing?account.removeSavedItem(product.retailerProductId):account.saveItem(product.retailerProductId)).then(()=>setSyncMessage(removing?'Removed from your saved products.':'Saved to your household account.')).catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not sync this saved product.'));}};
 const budgetTarget=Number(account.householdPreferences?.budget_target??0);
 const budgetRemaining=budgetTarget-subtotal;
@@ -494,6 +552,7 @@ return <div className="app-shell">
       onSaveMeal={handleSaveMeal}
       onRemoveMeal={handleRemoveMeal}
       onSaveProfile={handleSaveProfile}
+      onCreateCheckout={handleCreateCheckout}
     />}
   </div>
 </main>
