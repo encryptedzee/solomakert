@@ -166,7 +166,7 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
           {progress>=0 ? <div className="shopper-order-timeline">{timeline.map((step,stepIndex)=><div className={stepIndex<progress?'done':stepIndex===progress?'current':'upcoming'} key={step.id}><span className="timeline-marker">{stepIndex<progress?<Check size={12}/>:stepIndex+1}</span><div><b>{step.label}</b><small>{step.description}</small></div></div>)}</div>
           : <div className="shopper-order-cancelled"><b>{order.status==='awaiting_payment'?'Waiting for payment confirmation':order.status==='payment_failed'?'Payment not completed':order.status==='rejected'?'The merchant declined this order':'This order was cancelled'}</b><span>Check the payment status and any refund information from the payment provider.</span></div>}
           {order.fulfillment_type==='delivery' && <div className="shopper-live-delivery">
-            <div><span><Truck size={17}/></span><div><b>{order.delivery?.assigned_driver_name || 'Waiting for a driver'}</b><small>{order.delivery?.assigned_driver_phone || 'The merchant has not assigned a driver yet.'}</small></div><span className="live-indicator">{isLocationFresh?'LIVE':'TRACKING'}</span></div>
+            <div><span><Truck size={17}/></span><div><b>{order.delivery?.assigned_driver_name || 'Waiting for a driver'}</b><small>{order.delivery?.assigned_driver_phone || 'The merchant has not assigned a driver yet.'}</small></div><span className="live-indicator">{isLocationFresh?'LIVE':hasGps?'LAST UPDATE':'WAITING'}</span></div>
             {hasGps ? <div className="shopper-live-map">
               <iframe
                 title={'Live delivery location for order '+order.order_code}
