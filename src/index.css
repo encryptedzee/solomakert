@@ -624,3 +624,12 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:10px 3px;colo
   .mobile-nav button.active{color:#087b3b;font-weight:700}
 }
 @media(prefers-reduced-motion:reduce){.approved-hero *,.approved-products *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+
+
+/* Full-width workstation correction: the phone artwork must never reserve app width. */
+.approved-device-preview{display:none!important}
+@media(min-width:701px){
+  .sidebar{width:198px}
+  .main-content{margin-left:198px;width:calc(100% - 198px)!important;max-width:none}
+  .page-wrap{width:100%;max-width:none;padding-left:18px;padding-right:18px}
+}
