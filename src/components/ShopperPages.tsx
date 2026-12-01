@@ -5,9 +5,11 @@ import {
   Wallet, Heart, ChevronRight, LogOut, ChefHat,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
+import ShopperMarketplace from './ShopperMarketplace'
+import ShopperOrders from './ShopperOrders'
 import type { HouseholdPreferences, HouseholdProfile, MealIngredient, MealPlanRecord, PlannedMealRecord } from '../lib/useShopperAccount'
 
-export type ShopperPage = 'home' | 'shop' | 'plan' | 'basket' | 'saved' | 'account' | 'insights' | 'settings'
+export type ShopperPage = 'home' | 'marketplace' | 'shop' | 'plan' | 'basket' | 'saved' | 'orders' | 'account' | 'insights' | 'settings'
 
 const money = (value: number) => new Intl.NumberFormat('en-TZ', { style: 'currency', currency: 'TZS', maximumFractionDigits: 0 }).format(value)
 const localDate = (date = new Date()) => {
@@ -95,6 +97,8 @@ type Props = {
   signedIn: boolean
   email: string
   onChangePage: (page: ShopperPage) => void
+  onSelectStore: (storeId: string) => void
+  onSell: () => void
   onQuantity: (id: string, delta: number) => void
   onToggleSaved: (id: string) => void
   onProduct: (id: string) => void
@@ -141,6 +145,9 @@ export default function ShopperPages(props: Props) {
   const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? null
   const allMeals = useMemo(() => (activePlan?.planned_meals ?? []).map(meal => ({ ...meal, planTitle: activePlan?.title ?? '', planId: activePlan?.id ?? '' })).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [activePlan])
   const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0]
+
+  if (page === 'marketplace') return <ShopperMarketplace onSelectStore={props.onSelectStore} onSell={props.onSell}/>
+  if (page === 'orders') return <ShopperOrders householdId={household?.id} signedIn={signedIn} onSignIn={props.onSignIn}/>
 
   async function addMealToPlan() {
     setSavingMeal(true)
