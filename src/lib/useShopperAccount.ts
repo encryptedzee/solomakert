@@ -350,7 +350,7 @@ export function useShopperAccount() {
         meal_slot: input.meal_slot,
         title: input.title.trim(),
         servings: input.servings,
-        ingredients: input.ingredients as unknown as import('./database.types').Json,
+        ingredients: input.ingredients as unknown as Exclude<import('./database.types').Json, null>,
       }, { onConflict: 'meal_plan_id,meal_date,meal_slot' })
     if (error) throw error
   }, [session, household])
