@@ -92,7 +92,13 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
       const category = unknownRow.product_catalog.product_categories?.name ?? 'Groceries'
       const metadataImage = safeImage(unknownRow.metadata?.image_url)
       const pack = Number(unknownRow.pack_quantity)
+      const packUnit = unknownRow.pack_unit.trim().toLowerCase()
       const packLabel = `${Number.isInteger(pack) ? pack : pack.toFixed(2)} ${unknownRow.pack_unit}`
+      const unitPriceLabel = packUnit === 'g' || packUnit === 'kg'
+        ? `${(Number(price.unit_price) / (packUnit === 'g' ? pack / 1000 : pack)).toLocaleString('en-TZ', { maximumFractionDigits: 0 })} TZS / kg`
+        : packUnit === 'ml' || packUnit === 'l'
+          ? `${(Number(price.unit_price) / (packUnit === 'ml' ? pack / 1000 : pack)).toLocaleString('en-TZ', { maximumFractionDigits: 0 })} TZS / litre`
+          : undefined
       const product: Product = {
         id,
         productId: unknownRow.product_id,
@@ -109,6 +115,7 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
         image: metadataImage ?? categoryImage(category),
         searchTerms: [unknownRow.product_catalog.name, unknownRow.product_catalog.brand ?? ''].filter(Boolean),
         priceSource: 'retailer',
+        unitPriceLabel,
       }
       // A product may have price rows at multiple stores. This map is scoped
       // to the first active store for now; the store selector chooses its own view.
