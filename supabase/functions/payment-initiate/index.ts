@@ -39,6 +39,17 @@ function normalizeTanzaniaPhone(value: string): string | null {
   return /^255\d{9}$/.test(digits) ? digits : null;
 }
 
+function greatestCommonDivisor(left: number, right: number): number {
+  let a = Math.abs(left);
+  let b = Math.abs(right);
+  while (b !== 0) {
+    const remainder = a % b;
+    a = b;
+    b = remainder;
+  }
+  return a;
+}
+
 function safeName(user: { email?: string; user_metadata?: Record<string, unknown> }) {
   const metadata = user.user_metadata ?? {};
   const fullName = textValue(metadata.full_name ?? metadata.name, 100);
@@ -209,8 +220,48 @@ Deno.serve(async (req: Request) => {
     }
 
     const paymentAmount = Number(checkout.total_amount);
-    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+    const checkoutAmountCents = Math.round(paymentAmount * 100);
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0 || !Number.isSafeInteger(checkoutAmountCents) || checkoutAmountCents <= 0) {
       return reply(400, { error: "The checkout total is invalid." });
+    }
+
+    // Reconcile every child order to the parent checkout before creating a
+    // provider intent. This catches stale or inconsistent order totals.
+    const splitByDestination = new Map<string, number>();
+    let merchantOrdersTotalCents = 0;
+    for (const order of orders) {
+      const destination = destinationByRetailer.get(order.retailer_id);
+      const orderAmount = Number(order.total_amount);
+      const orderAmountCents = Math.round(orderAmount * 100);
+      if (!destination || !Number.isFinite(orderAmount) || !Number.isSafeInteger(orderAmountCents) || orderAmountCents <= 0) {
+        return reply(409, {
+          code: "INVALID_MERCHANT_SETTLEMENT_AMOUNT",
+          error: "A merchant order has an invalid settlement amount. Support must review this checkout.",
+        });
+      }
+      merchantOrdersTotalCents += orderAmountCents;
+      splitByDestination.set(destination, (splitByDestination.get(destination) ?? 0) + orderAmountCents);
+    }
+    if (!Number.isSafeInteger(merchantOrdersTotalCents) || merchantOrdersTotalCents !== checkoutAmountCents) {
+      return reply(409, {
+        code: "CHECKOUT_TOTAL_MISMATCH",
+        error: "The merchant order totals do not match the checkout total. Refresh the basket and try again.",
+      });
+    }
+
+    // Flutterwave uses relative integer split ratios. Reduce the order-value
+    // weights by their greatest common divisor to keep the ratios compact.
+    const splitWeights = [...splitByDestination.entries()];
+    const ratioDivisor = splitWeights.reduce((divisor, [, amount]) => greatestCommonDivisor(divisor, amount), 0);
+    if (!splitWeights.length || ratioDivisor <= 0) {
+      return reply(409, { code: "NO_MERCHANT_DESTINATIONS", error: "Merchant settlement destinations are not ready." });
+    }
+    const subaccounts = splitWeights.map(([id, amount]) => ({
+      id,
+      transaction_split_ratio: amount / ratioDivisor,
+    }));
+    if (subaccounts.some(item => !Number.isSafeInteger(item.transaction_split_ratio) || item.transaction_split_ratio <= 0)) {
+      return reply(409, { code: "INVALID_SETTLEMENT_SPLIT", error: "The merchant settlement split could not be calculated safely." });
     }
 
     const { data: intent, error: insertError } = await admin
@@ -241,34 +292,6 @@ Deno.serve(async (req: Request) => {
         return reply(409, { code: "PAYMENT_ATTEMPT_PENDING", error: "A payment attempt is already being created." });
       }
       throw insertError;
-    }
-
-    const splitByDestination = new Map<string, number>();
-    for (const order of orders) {
-      const destination = destinationByRetailer.get(order.retailer_id)!;
-      const weightedAmount = Math.round(Number(order.total_amount) * 100);
-      if (!Number.isSafeInteger(weightedAmount) || weightedAmount <= 0) {
-        await admin.from("platform_payment_intents").update({
-          status: "failed",
-          failure_code: "INVALID_SPLIT_AMOUNT",
-          failure_message: "A merchant settlement amount was invalid.",
-        }).eq("id", intent.id);
-        return reply(400, { error: "One of the merchant settlement amounts is invalid." });
-      }
-      splitByDestination.set(destination, (splitByDestination.get(destination) ?? 0) + weightedAmount);
-    }
-
-    const subaccounts = [...splitByDestination.entries()].map(([id, ratio]) => ({
-      id,
-      transaction_split_ratio: ratio,
-    }));
-    if (!subaccounts.length) {
-      await admin.from("platform_payment_intents").update({
-        status: "failed",
-        failure_code: "NO_MERCHANT_DESTINATIONS",
-        failure_message: "No verified merchant settlement destinations were available.",
-      }).eq("id", intent.id);
-      return reply(409, { error: "Merchant settlement destinations are not ready." });
     }
 
     const paymentOptions = requestedMethod === "mobile_money" ? "mobilemoneytanzania" : "card";
