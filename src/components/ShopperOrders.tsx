@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Database } from '../lib/database.types'
@@ -25,6 +25,7 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
   const [busyOrder, setBusyOrder] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const previousStatuses = useRef(new Map<string,string>())
 
   const loadOrders = useCallback(async (quiet = false) => {
     if (!supabase || !signedIn || !householdId) { setOrders([]); setLoading(false); return }
@@ -48,7 +49,16 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
       for (const item of itemResult.data ?? []) itemsByOrder.set(item.order_id,[...(itemsByOrder.get(item.order_id) ?? []),item])
       for (const event of eventResult.data ?? []) eventsByOrder.set(event.order_id,[...(eventsByOrder.get(event.order_id) ?? []),event])
       for (const delivery of deliveryResult.data ?? []) deliveriesByOrder.set(delivery.order_id,delivery)
-      setOrders((orderRows ?? []).map(order=>({...order,items:itemsByOrder.get(order.id) ?? [],events:eventsByOrder.get(order.id) ?? [],delivery:deliveriesByOrder.get(order.id) ?? null})))
+      const mappedOrders=(orderRows ?? []).map(order=>({...order,items:itemsByOrder.get(order.id) ?? [],events:eventsByOrder.get(order.id) ?? [],delivery:deliveriesByOrder.get(order.id) ?? null}))
+      if(quiet && previousStatuses.current.size){
+        const changedOrder=mappedOrders.find(order=>{
+          const previous=previousStatuses.current.get(order.id)
+          return Boolean(previous && previous!==order.status)
+        })
+        if(changedOrder)setMessage('Order update: '+changedOrder.order_code+' is now '+changedOrder.status.replaceAll('_',' ')+'.')
+      }
+      previousStatuses.current=new Map(mappedOrders.map(order=>[order.id,order.status]))
+      setOrders(mappedOrders)
     } catch (error) { setMessage(error instanceof Error?error.message:'Could not load your orders.') }
     finally { setLoading(false); setRefreshing(false) }
   },[householdId,signedIn])
