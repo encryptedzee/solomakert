@@ -8,7 +8,7 @@ alter table public.retailers
   add column if not exists support_email text,
   add column if not exists onboarding_completed_at timestamptz;
 
-do $$
+do $function$
 begin
   if not exists (
     select 1 from pg_constraint
@@ -20,7 +20,7 @@ begin
       check (merchant_type in ('supermarket', 'grocery_store', 'restaurant', 'prepared_food', 'retail_store', 'other'));
   end if;
 end
-$$;
+$function$;
 
 -- Orders are created only by the server-side RPC after revalidating the basket
 -- against the selected merchant's currently published prices.
@@ -302,7 +302,7 @@ returns table (
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $function$
 declare
   v_user_id uuid := auth.uid();
   v_household_id uuid;
@@ -470,7 +470,7 @@ begin
   return query select v_order_id, v_order_code, 'awaiting_payment'::text,
     'awaiting_payment'::text, v_subtotal, v_delivery_fee, v_total_amount;
 end;
-$$;
+$function$;
 
 create or replace function public.place_merchant_order(
   p_basket_id uuid,
@@ -490,11 +490,11 @@ returns table (
 language sql
 security invoker
 set search_path = ''
-as $$
+as $function$
   select * from private.place_merchant_order(
     p_basket_id, p_fulfillment_type, p_delivery_address, p_customer_note
   );
-$$;
+$function$;
 grant usage on schema private to authenticated;
 grant execute on function private.place_merchant_order(uuid,text,jsonb,text) to authenticated;
 grant execute on function public.place_merchant_order(uuid,text,jsonb,text) to authenticated;
@@ -510,7 +510,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $function$
 declare
   v_order public.merchant_orders%rowtype;
 begin
@@ -536,7 +536,7 @@ begin
   values (p_order_id, v_order.status, v_order.status, auth.uid(), 'merchant',
     coalesce(nullif(trim(p_note),''),'Delivery fee quoted: ' || p_delivery_fee::text));
 end;
-$$;
+$function$;
 create or replace function public.set_merchant_order_delivery_fee(
   p_order_id uuid,
   p_delivery_fee numeric,
@@ -546,7 +546,7 @@ returns void
 language sql
 security invoker
 set search_path = ''
-as $$ select private.set_merchant_order_delivery_fee(p_order_id,p_delivery_fee,p_note); $$;
+as $function$ select private.set_merchant_order_delivery_fee(p_order_id,p_delivery_fee,p_note); $function$;
 grant execute on function private.set_merchant_order_delivery_fee(uuid,numeric,text) to authenticated;
 grant execute on function public.set_merchant_order_delivery_fee(uuid,numeric,text) to authenticated;
 revoke all on function public.set_merchant_order_delivery_fee(uuid,numeric,text) from public, anon;
@@ -562,7 +562,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $function$
 declare
   v_order public.merchant_orders%rowtype;
 begin
@@ -589,7 +589,7 @@ begin
   insert into public.merchant_order_status_events(order_id, from_status, to_status, actor_user_id, actor_type, note)
   values (p_order_id, 'awaiting_payment', 'submitted', null, 'payment_provider', 'Payment verified by the server-side provider callback.');
 end;
-$$;
+$function$;
 revoke all on function private.confirm_merchant_order_payment(uuid,text,text,numeric) from public, anon, authenticated;
 grant usage on schema private to service_role;
 grant execute on function private.confirm_merchant_order_payment(uuid,text,text,numeric) to service_role;
@@ -604,7 +604,7 @@ returns text
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $function$
 declare
   v_order public.merchant_orders%rowtype;
   v_allowed boolean := false;
@@ -664,7 +664,7 @@ begin
   end if;
   return p_next_status;
 end;
-$$;
+$function$;
 create or replace function public.transition_merchant_order(
   p_order_id uuid,
   p_next_status text,
@@ -674,7 +674,7 @@ returns text
 language sql
 security invoker
 set search_path = ''
-as $$ select private.transition_merchant_order(p_order_id,p_next_status,p_note); $$;
+as $function$ select private.transition_merchant_order(p_order_id,p_next_status,p_note); $function$;
 grant execute on function private.transition_merchant_order(uuid,text,text) to authenticated;
 grant execute on function public.transition_merchant_order(uuid,text,text) to authenticated;
 revoke all on function public.transition_merchant_order(uuid,text,text) from public, anon;
@@ -692,7 +692,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $function$
 declare
   v_order public.merchant_orders%rowtype;
   v_delivery_job_id uuid;
@@ -735,7 +735,7 @@ begin
   end if;
   return v_delivery_job_id;
 end;
-$$;
+$function$;
 create or replace function public.assign_merchant_delivery_driver(
   p_order_id uuid,
   p_driver_user_id uuid,
@@ -748,9 +748,9 @@ returns uuid
 language sql
 security invoker
 set search_path = ''
-as $$ select private.assign_merchant_delivery_driver(
+as $function$ select private.assign_merchant_delivery_driver(
   p_order_id,p_driver_user_id,p_driver_name,p_driver_phone,p_vehicle_label,p_eta_minutes
-); $$;
+); $function$;
 grant execute on function private.assign_merchant_delivery_driver(uuid,uuid,text,text,text,integer) to authenticated;
 grant execute on function public.assign_merchant_delivery_driver(uuid,uuid,text,text,text,integer) to authenticated;
 revoke all on function public.assign_merchant_delivery_driver(uuid,uuid,text,text,text,integer) from public, anon;
@@ -768,7 +768,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $function$
 declare
   v_update_id uuid;
 begin
@@ -799,7 +799,7 @@ begin
   where id = p_delivery_job_id;
   return v_update_id;
 end;
-$$;
+$function$;
 create or replace function public.record_merchant_delivery_location(
   p_delivery_job_id uuid,
   p_latitude double precision,
@@ -812,9 +812,9 @@ returns uuid
 language sql
 security invoker
 set search_path = ''
-as $$ select private.record_merchant_delivery_location(
+as $function$ select private.record_merchant_delivery_location(
   p_delivery_job_id,p_latitude,p_longitude,p_accuracy_meters,p_heading_degrees,p_speed_meters_per_second
-); $$;
+); $function$;
 grant execute on function private.record_merchant_delivery_location(uuid,double precision,double precision,double precision,double precision,double precision) to authenticated;
 grant execute on function public.record_merchant_delivery_location(uuid,double precision,double precision,double precision,double precision,double precision) to authenticated;
 revoke all on function public.record_merchant_delivery_location(uuid,double precision,double precision,double precision,double precision,double precision) from public, anon;
@@ -836,7 +836,7 @@ language plpgsql
 stable
 security definer
 set search_path = ''
-as $$
+as $function$
 begin
   if auth.uid() is null or not private.has_retailer_role(
     p_retailer_id, array['owner','admin','manager','analyst']
@@ -861,7 +861,7 @@ begin
   group by 1,2
   order by 1,2;
 end;
-$$;
+$function$;
 create or replace function public.get_merchant_intelligence(
   p_retailer_id uuid,
   p_from timestamptz,
@@ -878,7 +878,7 @@ language sql
 stable
 security invoker
 set search_path = ''
-as $$ select * from private.get_merchant_intelligence(p_retailer_id,p_from,p_to); $$;
+as $function$ select * from private.get_merchant_intelligence(p_retailer_id,p_from,p_to); $function$;
 grant execute on function private.get_merchant_intelligence(uuid,timestamptz,timestamptz) to authenticated;
 grant execute on function public.get_merchant_intelligence(uuid,timestamptz,timestamptz) to authenticated;
 revoke all on function public.get_merchant_intelligence(uuid,timestamptz,timestamptz) from public, anon;
@@ -896,7 +896,7 @@ to authenticated;
 
 -- Realtime publication is optional during local development; add tables when the
 -- Supabase publication exists. Duplicate publication entries are harmless.
-do $$
+do $function$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     begin alter publication supabase_realtime add table public.merchant_orders; exception when duplicate_object then null; end;
@@ -905,4 +905,4 @@ begin
     begin alter publication supabase_realtime add table public.delivery_location_updates; exception when duplicate_object then null; end;
   end if;
 end
-$$;
+$function$;
