@@ -81,15 +81,43 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
 
   useEffect(() => { void loadOrders() },[loadOrders])
 
+  const activeDeliveryJobIds = orders
+    .filter(order => order.delivery && !['delivered','cancelled','rejected'].includes(order.status))
+    .map(order => order.delivery!.id)
+    .sort()
+  const activeDeliverySubscriptionKey = activeDeliveryJobIds.join(',')
+
   useEffect(() => {
     if (!supabase || !householdId) return
-    const channel = supabase.channel('shopper-orders-'+householdId)
-      .on('postgres_changes',{event:'*',schema:'public',table:'merchant_orders',filter:'household_id=eq.'+householdId},()=>{void loadOrders(true)})
-      .on('postgres_changes',{event:'*',schema:'public',table:'delivery_jobs'},()=>{void loadOrders(true)})
-      .on('postgres_changes',{event:'INSERT',schema:'public',table:'user_notifications'},()=>{void loadOrders(true)})
-      .subscribe()
-    return () => { if (supabase) void supabase.removeChannel(channel) }
-  },[householdId,loadOrders])
+    let cancelled = false
+    let orderChannel: ReturnType<typeof supabase.channel> | null = null
+    const deliveryChannels: Array<ReturnType<typeof supabase.channel>> = []
+
+    const subscribe = async () => {
+      const { data: authData } = await supabase!.auth.getUser()
+      if (cancelled || !authData.user) return
+
+      orderChannel = supabase!.channel('shopper-orders-'+householdId)
+        .on('postgres_changes',{event:'*',schema:'public',table:'merchant_orders',filter:'household_id=eq.'+householdId},()=>{void loadOrders(true)})
+        .on('postgres_changes',{event:'INSERT',schema:'public',table:'user_notifications',filter:'user_id=eq.'+authData.user.id},()=>{void loadOrders(true)})
+        .subscribe()
+
+      for (const deliveryJobId of activeDeliveryJobIds) {
+        const channel = supabase!.channel('shopper-delivery-'+deliveryJobId)
+          .on('postgres_changes',{event:'*',schema:'public',table:'delivery_jobs',filter:'id=eq.'+deliveryJobId},()=>{void loadOrders(true)})
+          .on('postgres_changes',{event:'INSERT',schema:'public',table:'delivery_location_updates',filter:'delivery_job_id=eq.'+deliveryJobId},()=>{void loadOrders(true)})
+          .subscribe()
+        deliveryChannels.push(channel)
+      }
+    }
+
+    void subscribe()
+    return () => {
+      cancelled = true
+      if (orderChannel) void supabase?.removeChannel(orderChannel)
+      for (const channel of deliveryChannels) void supabase?.removeChannel(channel)
+    }
+  },[householdId,loadOrders,activeDeliverySubscriptionKey])
 
   async function markNotificationRead(id: string) {
     if (!supabase) return
