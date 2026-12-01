@@ -754,11 +754,13 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     setRecipeBusy(true)
     try {
       const parsedIngredients = recipeIngredientsText.split('\n').map((line,index) => {
-        const [name,quantityText,unit] = line.split('|').map(value => value.trim())
-        return { ingredient_name: name, quantity: Number(quantityText), unit, sort_order: index }
+        const [name,quantityText,unit,productId] = line.split('|').map(value => value.trim())
+        return { ingredient_name: name, quantity: Number(quantityText), unit, sort_order: index, ...(productId ? { product_id: productId } : {}) }
       }).filter(item => item.ingredient_name.length > 0 || Number.isFinite(item.quantity) || Boolean(item.unit))
       const invalidIngredient = parsedIngredients.find(item => !item.ingredient_name || !Number.isFinite(item.quantity) || item.quantity <= 0 || !item.unit)
-      if (invalidIngredient) throw new Error('Each ingredient line must use: ingredient name | quantity | unit.')
+      if (invalidIngredient) throw new Error('Each ingredient line must use: ingredient name | quantity | unit | optional catalogue product ID.')
+      const invalidProductId = parsedIngredients.find(item => 'product_id' in item && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.product_id as string))
+      if (invalidProductId) throw new Error('A linked catalogue product ID must be a valid UUID.')
       const servings = Number(recipeServings)
       if (!Number.isInteger(servings) || servings < 1 || servings > 100) throw new Error('Enter a valid serving count.')
       const imageUrls = recipeImageUrl.trim() ? [recipeImageUrl.trim()] : []
@@ -1202,8 +1204,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             <label>Description<textarea value={recipeDescription} onChange={event => setRecipeDescription(event.target.value)} rows={2} placeholder="Describe the meal or recipe"/></label>
             <div className="merchant-form-grid"><label>Meal type<select value={recipeType} onChange={event => setRecipeType(event.target.value)}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="main">Main meal</option><option value="other">Other</option></select></label><label>Default servings<input type="number" min="1" max="100" value={recipeServings} onChange={event => setRecipeServings(event.target.value)}/></label></div>
             <label>Image URL (optional)<input type="url" value={recipeImageUrl} onChange={event => setRecipeImageUrl(event.target.value)} placeholder="https://…"/></label>
-            <label>Ingredients (one per line)<textarea value={recipeIngredientsText} onChange={event => setRecipeIngredientsText(event.target.value)} rows={5} placeholder={'Long grain rice | 0.5 | kg\nFresh tomatoes | 250 | g\nCooking oil | 30 | ml'}/></label>
-            <small className="merchant-field-help">Use: ingredient name | quantity | unit. These quantities are used to build the shopper’s recipe basket.</small>
+            <label>Ingredients (one per line)<textarea value={recipeIngredientsText} onChange={event => setRecipeIngredientsText(event.target.value)} rows={5} placeholder={'Long grain rice | 0.5 | kg | optional-product-uuid\nFresh tomatoes | 250 | g\nCooking oil | 30 | ml'}/></label>
+            <small className="merchant-field-help">Use: ingredient name | quantity | unit | optional catalogue product ID. Link an ingredient to an active product from this business to make shopper basket matching reliable.</small>
             <label>Cooking instructions (one step per line)<textarea value={recipeInstructionsText} onChange={event => setRecipeInstructionsText(event.target.value)} rows={5} placeholder={'Prepare and wash ingredients\nCook until ready\nServe while warm'}/></label>
             <button className="merchant-primary" disabled={recipeBusy}>{recipeBusy ? 'Saving…' : 'Save recipe or menu draft'} <Plus size={15}/></button>
           </form></section>
