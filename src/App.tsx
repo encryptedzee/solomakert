@@ -19,6 +19,7 @@ const [query,setQuery]=useState(''),[category,setCategory]=useState('All items')
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[basketId,setBasketId]=useState<string|null>(null),[syncMessage,setSyncMessage]=useState('');
 const account=useShopperAccount();
 const signedIn=Boolean(account.session?.user);
+useEffect(()=>{if(signedIn&&!account.accountLoading&&!account.household)setShowHousehold(true);},[signedIn,account.accountLoading,account.household?.id]);
 useEffect(()=>{if(signedIn&&account.household){account.restoreBasket(products).then(restored=>{if(restored){setBasketId(restored.basketId);setBasket(restored.basket);}}).catch(e=>setSyncMessage(e.message));}},[signedIn,account.household?.id]);
 useEffect(()=>{if(!signedIn||!basketId)return;const timer=window.setTimeout(()=>{account.persistBasket(basketId,basket,products).then(()=>setSyncMessage('Basket saved')).catch(e=>setSyncMessage(e.message));},450);return()=>window.clearTimeout(timer);},[basket,basketId,signedIn]);
 
