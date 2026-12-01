@@ -51,7 +51,7 @@ export default function HouseholdDialog({ initialHousehold, initialPreferences, 
   }
 
   return <div className="account-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose?.() }}>
-    <section className="account-dialog household-dialog" role="dialog" aria-modal="true" aria-labelledby="household-title">
+    <section ref={dialogRef} className="account-dialog household-dialog" role="dialog" aria-modal="true" aria-labelledby="household-title">
       {onClose && <button className="account-close" onClick={onClose} aria-label="Close"><X size={18}/></button>}
       <span className="account-icon"><Home size={20}/></span>
       <p className="eyebrow">A FEW DETAILS, BETTER BASKETS</p>
