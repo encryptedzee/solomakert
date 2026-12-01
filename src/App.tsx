@@ -5,6 +5,7 @@ import {useShopperAccount} from './lib/useShopperAccount';
 import {readBasketSnapshot,readStoreBasketSnapshot,writeStoreBasketSnapshot} from './lib/basketStorage';
 import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings,Store,ClipboardList} from 'lucide-react';
 import { products as sampleProducts } from './data/catalogue';
+const EMPTY_PRODUCTS_BY_STORE:Record<string,typeof sampleProducts>={};
 import { useShopperCatalogue } from './data/useShopperCatalogue';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
 import ShopperPages, { type ShopperPage } from './components/ShopperPages';
@@ -29,8 +30,8 @@ const [mealPlans,setMealPlans]=useState<MealPlanRecord[]>(()=>readGuestMealPlans
 const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(readInitialBasketOwner);
 const account=useShopperAccount();
 const liveCatalogue=useShopperCatalogue();
-const catalogueProducts=liveCatalogue.catalogue?.products.length?liveCatalogue.catalogue.products:sampleProducts;
-const productsByStore=liveCatalogue.catalogue?.productsByStore??{};
+const productsByStore=liveCatalogue.catalogue?.productsByStore??EMPTY_PRODUCTS_BY_STORE;
+const catalogueProducts=liveCatalogue.catalogue?.stores.length?(productsByStore[liveCatalogue.selectedStoreId??'']??[]):sampleProducts;
 const storeProductsById:Record<string,typeof sampleProducts>=liveCatalogue.catalogue?.stores.length?productsByStore:{'__sample__':sampleProducts};
 const currentBasketKey=liveCatalogue.selectedStoreId??'__sample__';
 const basket=basketByStoreId[currentBasketKey]??{};
@@ -254,7 +255,9 @@ useEffect(()=>{
 const filtered=useMemo(()=>{const list=catalogueProducts.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return list},[catalogueProducts,category,query,savedOnly,saved]);
 const visibleProducts=showAllProducts?filtered:filtered.slice(0,4);
 const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0);
-const count=Object.values(basketByStoreId).reduce((total,storeBasket)=>total+Object.values(storeBasket).reduce((sum,quantity)=>sum+quantity,0),0);
+const count=allBasketLines.reduce((total,line)=>total+line.quantity,0);
+const activeCount=Object.values(basket).reduce((sum,quantity)=>sum+quantity,0);
+const activeSubtotal=basketItems.reduce((sum,product)=>sum+product.price*basket[product.id],0);
 const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantities])=>{
   const productList=storeProductsById[storeId]??[];
   const store=liveCatalogue.catalogue?.stores.find(item=>item.id===storeId);
@@ -408,10 +411,10 @@ return <div className="app-shell">
       </div>
       <aside className="approved-side-column">
         <section className="approved-basket-card">
-          <div className="approved-side-head"><span className="approved-mini-icon"><ShoppingBasket size={18}/></span><span><b>Your Basket</b><small>{count} {count===1?'item':'items'}</small></span><button onClick={()=>setShowBasket(true)} aria-label="Open full basket">View All <ArrowRight size={14}/></button></div>
+          <div className="approved-side-head"><span className="approved-mini-icon"><ShoppingBasket size={18}/></span><span><b>Your Basket</b><small>{activeCount} {activeCount===1?'item':'items'}</small></span><button onClick={()=>goToPage('basket')} aria-label="Open full basket">View All <ArrowRight size={14}/></button></div>
           {basketItems.length?basketItems.slice(0,3).map(item=><div className="approved-basket-line" key={item.id}><img src={item.image} alt="" loading="lazy"/><div className="approved-basket-product"><b>{item.name}</b><strong>{money(item.price*basket[item.id])}</strong></div><div className="approved-basket-qty"><button onClick={()=>qty(item.id,-1)} aria-label={'Remove one '+item.name}><Minus size={12}/></button><b>{basket[item.id]}</b><button onClick={()=>qty(item.id,1)} aria-label={'Add one '+item.name}><Plus size={12}/></button></div><button className="approved-basket-remove" onClick={()=>qty(item.id,-basket[item.id])} aria-label={'Remove '+item.name+' from basket'}><Trash2 size={15}/></button></div>):<div className="approved-empty-basket"><ShoppingBasket size={24}/><span>Your basket is empty.<br/>Add your favourites to get started.</span></div>}
-          <div className="approved-basket-total"><span>Subtotal:</span><b>{money(subtotal)}</b></div>
-          <button className="approved-checkout-button" onClick={()=>setShowBasket(true)}>Review Basket <ArrowRight size={16}/></button>
+          <div className="approved-basket-total"><span>Subtotal:</span><b>{money(activeSubtotal)}</b></div>
+          <button className="approved-checkout-button" onClick={()=>goToPage('basket')}>Review Basket <ArrowRight size={16}/></button>
         </section>
         <section className="approved-meal-card">
           <div className="approved-side-head"><span><b>Meal Planning</b><small>Plan your meals for the week</small></span><button onClick={()=>setShowPlanPreview(true)} aria-label="Open meal planner"><ArrowRight size={15}/></button></div>
