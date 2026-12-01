@@ -26,14 +26,15 @@ type LiveRow = {
     currency_code: string
     valid_from: string
     valid_until: string | null
-    stores: { id: string; name: string; status: string }
+    stores: { id: string; name: string; status: string; delivery_enabled: boolean; pickup_enabled: boolean; default_delivery_fee: number | null; minimum_order_amount: number | null; city: string | null; address_line: string | null; latitude: number | null; longitude: number | null }
   }>
 }
 
-export type ShopperStore = { id: string; name: string; retailerName: string }
+export type ShopperStore = { id: string; name: string; retailerId: string; retailerName: string; deliveryEnabled: boolean; pickupEnabled: boolean; defaultDeliveryFee: number | null; minimumOrderAmount: number | null; city: string | null; address: string | null; latitude: number | null; longitude: number | null }
 
 export type ShopperCatalogueResult = {
   products: Product[]
+  productsByStore: Record<string, Product[]>
   stores: ShopperStore[]
   source: 'retailer' | 'sample'
   message: string | null
@@ -87,7 +88,20 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
     for (const price of activePrices) {
       const store = price.stores
       if (!store?.id) continue
-      stores.set(store.id, { id: store.id, name: store.name, retailerName: unknownRow.retailers.name })
+      stores.set(store.id, {
+        id: store.id,
+        name: store.name,
+        retailerId: unknownRow.retailer_id,
+        retailerName: unknownRow.retailers.name,
+        deliveryEnabled: store.delivery_enabled,
+        pickupEnabled: store.pickup_enabled,
+        defaultDeliveryFee: store.default_delivery_fee,
+        minimumOrderAmount: store.minimum_order_amount,
+        city: store.city,
+        address: store.address_line,
+        latitude: store.latitude,
+        longitude: store.longitude,
+      })
       const id = `retailer:${unknownRow.id}`
       const category = unknownRow.product_catalog.product_categories?.name ?? 'Groceries'
       const metadataImage = safeImage(unknownRow.metadata?.image_url)
@@ -128,16 +142,24 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
     `${a.retailerName} ${a.name}`.localeCompare(`${b.retailerName} ${b.name}`),
   )
   if (!storeList.length) {
-    return { products: [], stores: [], source: 'sample', message: 'No active retailer catalogue is published yet. Showing clearly labelled sample products.' }
+    return { products: [], productsByStore: {}, stores: [], source: 'sample', message: 'No active retailer catalogue is published yet. Showing clearly labelled sample products.' }
+  }
+
+  const productGroups: Record<string, Product[]> = {}
+  for (const product of productsByStore.values()) {
+    const storeId = product.storeId ?? ''
+    productGroups[storeId] = [...(productGroups[storeId] ?? []), product]
+  }
+  for (const storeId of Object.keys(productGroups)) {
+    productGroups[storeId].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   const firstStore = storeList.find(store => store.id === selectedStoreId) ?? storeList[0]
-  const liveProducts = Array.from(productsByStore.values())
-    .filter(product => product.storeId === firstStore.id)
-    .sort((a, b) => a.name.localeCompare(b.name))
+  const liveProducts = productGroups[firstStore.id] ?? []
 
   return {
     products: liveProducts,
+    productsByStore: productGroups,
     stores: storeList,
     source: liveProducts.length ? 'retailer' : 'sample',
     message: liveProducts.length ? null : 'This store has no currently priced products. Sample products are shown instead.',
