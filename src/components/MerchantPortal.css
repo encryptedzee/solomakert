@@ -287,3 +287,30 @@
   .merchant-driver-notification{gap:8px}
   .merchant-driver-notification>button{padding:6px}
 }
+
+
+.merchant-billing-view{display:flex;flex-direction:column;gap:16px}
+.merchant-billing-view .merchant-two-col{align-items:stretch}
+.merchant-plan-card{display:flex;flex-direction:column;gap:8px}
+.merchant-subscription-price{display:flex;align-items:baseline;gap:8px;margin:6px 0}
+.merchant-subscription-price>b{font:800 22px Manrope;color:#294a34;letter-spacing:-.6px}
+.merchant-subscription-price>small{font-size:9px;color:#89968b}
+.merchant-plan-card>small{display:block;color:#849187;font-size:9px}
+.merchant-billing-lock{display:flex;align-items:flex-start;gap:9px;margin-top:10px;padding:11px;border:1px solid #e8ebdf;border-radius:9px;background:#f8faf5;color:#8a7549}
+.merchant-billing-lock svg{flex:0 0 auto}
+.merchant-billing-lock>span{display:flex;flex-direction:column;gap:4px}
+.merchant-billing-lock b{font-size:10px;color:#6a5d3c}
+.merchant-billing-lock small{font-size:9px;color:#8a8169;line-height:1.5}
+.merchant-billing-catalogue,.merchant-billing-invoices{display:flex;flex-direction:column;gap:13px}
+.merchant-plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.merchant-published-plan{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:15px;border:1px solid #e4ebe3;border-radius:11px;background:#fff}
+.merchant-published-plan h3{margin:0;color:#304637;font:750 15px Manrope}
+.merchant-published-plan>p{margin:0;color:#819086;font-size:9px;line-height:1.5}
+.merchant-published-plan ul{display:flex;flex-direction:column;gap:5px;margin:2px 0 8px;padding-left:17px;color:#65786a;font-size:9px;line-height:1.5}
+.merchant-published-plan>button{margin-top:auto;width:100%;justify-content:center}
+.merchant-billing-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px 18px;border:1px dashed #dbe5dc;border-radius:11px;background:#fafcf9;text-align:center;color:#839187}
+.merchant-billing-empty>b{color:#3c5642;font-size:11px}
+.merchant-billing-empty>p{max-width:520px;margin:0;color:#89958c;font-size:9px;line-height:1.6}
+.merchant-billing-note{margin:0;color:#8b978d;font-size:9px;line-height:1.5}
+@media(max-width:850px){.merchant-plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.merchant-plan-grid{grid-template-columns:1fr}.merchant-billing-lock{padding:9px}.merchant-subscription-price>b{font-size:19px}}
