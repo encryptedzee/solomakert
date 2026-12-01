@@ -163,20 +163,12 @@ export function useShopperAccount() {
 
   const restoreBasket = useCallback(async (products: ShopperProduct[], storeId?: string | null) => {
     if (!supabase || !session?.user || !household) return null
-    const { data: baskets, error: basketError } = await supabase
-      .from('baskets')
-      .select('id')
-      .eq('household_id', household.id)
-      .eq('status', 'draft')
-      .order('updated_at', { ascending: false })
-      .limit(1)
     const scopedBaskets = storeId
       ? await supabase.from('baskets').select('id').eq('household_id', household.id).eq('status', 'draft').eq('store_id', storeId).order('updated_at', { ascending: false }).limit(1)
       : await supabase.from('baskets').select('id').eq('household_id', household.id).eq('status', 'draft').is('store_id', null).order('updated_at', { ascending: false }).limit(1)
-    if (basketError) throw basketError
     if (scopedBaskets.error) throw scopedBaskets.error
 
-    let basketId = scopedBaskets.data?.[0]?.id ?? baskets?.[0]?.id
+    let basketId = scopedBaskets.data?.[0]?.id
     if (!basketId) {
       const { data, error } = await supabase.from('baskets').insert({
         household_id: household.id,
