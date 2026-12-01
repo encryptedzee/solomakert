@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Check, Clock3, CreditCard, MapPin, Package, RefreshCw, ShoppingBag, Truck, Wallet, X } from 'lucide-react'
+import { ArrowRight, Check, Clock3, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Database } from '../lib/database.types'
 
