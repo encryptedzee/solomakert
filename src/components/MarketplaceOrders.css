@@ -173,3 +173,9 @@
 .checkout-empty button{margin-top:5px}
 @media(max-width:900px){.checkout-layout{grid-template-columns:1fr}.checkout-summary{position:static}}
 @media(max-width:620px){.checkout-panel,.checkout-summary{padding:13px}.checkout-fulfilment-choice{grid-template-columns:1fr}.checkout-payment-options{grid-template-columns:1fr}.checkout-address-form{grid-template-columns:1fr}.checkout-address-form label:last-child{grid-column:auto}.checkout-summary h2{font-size:15px}}
+
+.workspace-stock-status{display:block;margin-top:5px;font-size:8px;line-height:1.4;color:#87948b}
+.workspace-stock-status.in_stock{color:#35764d}
+.workspace-stock-status.low_stock{color:#9a6c25}
+.workspace-stock-status.out_of_stock{color:#ad5149}
+.workspace-product-bottom button:disabled{opacity:.45;cursor:not-allowed}
