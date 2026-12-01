@@ -25,6 +25,7 @@ export default function App(){
 const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basketByStoreId,setBasketByStoreId]=useState<Record<string,Record<string,number>>>(readInitialStoreBaskets),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketIdsByStore,setBasketIdsByStore]=useState<Record<string,string>>({}),[syncMessage,setSyncMessage]=useState('');
 const [activePage,setActivePage]=useState<ShopperPage>('home');
+const [analyticsSessionId]=useState(()=>{try{const key='solo-basket:analytics-session:v1';const existing=window.sessionStorage.getItem(key);if(existing&&/^[0-9a-f-]{36}$/i.test(existing))return existing;const created=crypto.randomUUID();window.sessionStorage.setItem(key,created);return created;}catch{return crypto.randomUUID();}});
 const [isMerchantRoute,setIsMerchantRoute]=useState(()=>window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
 const [mealPlans,setMealPlans]=useState<MealPlanRecord[]>(()=>readGuestMealPlans());
 const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(readInitialBasketOwner);
@@ -292,6 +293,17 @@ const quantityAtStore=(storeId:string,id:string,d:number)=>{
     if(!next[id])delete next[id]
     return {...previous,[storeId]:next}
   })
+  if(d!==0)recordShopperEvent(d>0?'add_to_basket':'remove_from_basket',storeId,id)
+};
+const recordShopperEvent=(eventName:'product_view'|'add_to_basket'|'remove_from_basket',storeId:string,productId:string)=>{
+  const product=storeProductsById[storeId]?.find(item=>item.id===productId);
+  if(!signedIn||!account.shopperAnalyticsConsent||!product?.retailerProductId||product.priceSource!=='retailer')return;
+  void supabase?.functions.invoke('shopper-analytics',{body:{event_name:eventName,session_id:analyticsSessionId,store_id:storeId,retailer_product_id:product.retailerProductId}}).then(({error})=>{if(error)console.warn('Shopper analytics event was not accepted.',error.message)}).catch(()=>{});
+};
+const handleProductOpen=(id:string)=>{
+  const storeId=liveCatalogue.selectedStoreId??'__sample__';
+  recordShopperEvent('product_view',storeId,id);
+  setSelectedProductId(id);
 };
 const qty=(id:string,d:number)=>quantityAtStore(currentBasketKey,id,d);
 const handleSelectStore=async(nextStoreId:string)=>{
@@ -472,7 +484,7 @@ return <div className="app-shell">
       basketLines={allBasketLines}
       onQuantityAtStore={quantityAtStore}
       onToggleSaved={toggleSaved}
-      onProduct={setSelectedProductId}
+      onProduct={handleProductOpen}
       onEditHousehold={openHousehold}
       onSignIn={()=>setShowAccount(true)}
       onSignOut={handleSignOut}
