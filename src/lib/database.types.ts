@@ -299,6 +299,54 @@ export type Database = {
           },
         ]
       }
+      checkout_sessions: {
+        Row: {
+          checkout_code: string
+          created_at: string
+          currency_code: string
+          delivery_total: number | null
+          household_id: string
+          id: string
+          status: string
+          subtotal: number
+          total_amount: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          checkout_code: string
+          created_at?: string
+          currency_code?: string
+          delivery_total?: number | null
+          household_id: string
+          id?: string
+          status?: string
+          subtotal?: number
+          total_amount: number
+          updated_at?: string
+        }
+        Update: {
+          checkout_code?: string
+          created_at?: string
+          currency_code?: string
+          delivery_total?: number | null
+          household_id?: string
+          id?: string
+          status?: string
+          subtotal?: number
+          total_amount?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "checkout_sessions_household_id_fkey"
+            columns: ["household_id"]
+            isOneToOne: false
+            referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       delivery_jobs: {
         Row: {
           assigned_at: string | null
@@ -704,12 +752,14 @@ export type Database = {
         Row: {
           accepted_at: string | null
           basket_id: string | null
+          checkout_session_id: string | null
           created_at: string
           currency_code: string
           customer_note: string | null
           delivered_at: string | null
           delivery_address: NonNullable<Json>
           delivery_fee: number | null
+          delivery_instructions: string | null
           fulfillment_type: string
           household_id: string
           id: string
@@ -719,6 +769,7 @@ export type Database = {
           payment_reference: string | null
           payment_status: string
           retailer_id: string
+          shopper_confirmed_at: string | null
           status: string
           store_id: string
           subtotal: number
@@ -729,12 +780,14 @@ export type Database = {
         Insert: {
           accepted_at?: string | null
           basket_id?: string | null
+          checkout_session_id?: string | null
           created_at?: string
           currency_code?: string
           customer_note?: string | null
           delivered_at?: string | null
           delivery_address?: NonNullable<Json>
           delivery_fee?: number | null
+          delivery_instructions?: string | null
           fulfillment_type: string
           household_id: string
           id?: string
@@ -744,6 +797,7 @@ export type Database = {
           payment_reference?: string | null
           payment_status?: string
           retailer_id: string
+          shopper_confirmed_at?: string | null
           status?: string
           store_id: string
           subtotal: number
@@ -753,12 +807,14 @@ export type Database = {
         Update: {
           accepted_at?: string | null
           basket_id?: string | null
+          checkout_session_id?: string | null
           created_at?: string
           currency_code?: string
           customer_note?: string | null
           delivered_at?: string | null
           delivery_address?: NonNullable<Json>
           delivery_fee?: number | null
+          delivery_instructions?: string | null
           fulfillment_type?: string
           household_id?: string
           id?: string
@@ -768,6 +824,7 @@ export type Database = {
           payment_reference?: string | null
           payment_status?: string
           retailer_id?: string
+          shopper_confirmed_at?: string | null
           status?: string
           store_id?: string
           subtotal?: number
@@ -780,6 +837,13 @@ export type Database = {
             columns: ["basket_id"]
             isOneToOne: false
             referencedRelation: "baskets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "merchant_orders_checkout_session_id_fkey"
+            columns: ["checkout_session_id"]
+            isOneToOne: false
+            referencedRelation: "checkout_sessions"
             referencedColumns: ["id"]
           },
           {
@@ -801,6 +865,126 @@ export type Database = {
             columns: ["store_id"]
             isOneToOne: false
             referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      merchant_payment_destinations: {
+        Row: {
+          created_at: string
+          currency_code: string
+          destination_type: string
+          display_label: string
+          external_destination_token: string
+          id: string
+          provider_code: string
+          retailer_id: string
+          status: string
+          updated_at: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          currency_code?: string
+          destination_type: string
+          display_label: string
+          external_destination_token: string
+          id?: string
+          provider_code: string
+          retailer_id: string
+          status?: string
+          updated_at?: string
+          verified_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          currency_code?: string
+          destination_type?: string
+          display_label?: string
+          external_destination_token?: string
+          id?: string
+          provider_code?: string
+          retailer_id?: string
+          status?: string
+          updated_at?: string
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "merchant_payment_destinations_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: false
+            referencedRelation: "retailers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      merchant_storefronts: {
+        Row: {
+          about: string | null
+          business_hours: NonNullable<Json>
+          cover_image_url: string | null
+          created_at: string
+          display_name: string
+          id: string
+          is_published: boolean
+          logo_url: string | null
+          primary_vertical: string
+          public_email: string | null
+          public_phone: string | null
+          retailer_id: string
+          slug: string
+          social_links: NonNullable<Json>
+          tagline: string | null
+          updated_at: string
+          website_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          about?: string | null
+          business_hours?: NonNullable<Json>
+          cover_image_url?: string | null
+          created_at?: string
+          display_name: string
+          id?: string
+          is_published?: boolean
+          logo_url?: string | null
+          primary_vertical?: string
+          public_email?: string | null
+          public_phone?: string | null
+          retailer_id: string
+          slug: string
+          social_links?: NonNullable<Json>
+          tagline?: string | null
+          updated_at?: string
+          website_url?: string | null
+        }
+        Update: {
+          about?: string | null
+          business_hours?: NonNullable<Json>
+          cover_image_url?: string | null
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_published?: boolean
+          logo_url?: string | null
+          primary_vertical?: string
+          public_email?: string | null
+          public_phone?: string | null
+          retailer_id?: string
+          slug?: string
+          social_links?: NonNullable<Json>
+          tagline?: string | null
+          updated_at?: string
+          website_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "merchant_storefronts_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: true
+            referencedRelation: "retailers"
             referencedColumns: ["id"]
           },
         ]
@@ -898,6 +1082,111 @@ export type Database = {
           },
         ]
       }
+      platform_payment_intents: {
+        Row: {
+          amount: number
+          authorized_at: string | null
+          captured_at: string | null
+          checkout_session_id: string
+          created_at: string
+          currency_code: string
+          external_reference: string | null
+          failure_code: string | null
+          failure_message: string | null
+          id: string
+          idempotency_key: string
+          payment_method: string
+          provider_code: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          authorized_at?: string | null
+          captured_at?: string | null
+          checkout_session_id: string
+          created_at?: string
+          currency_code?: string
+          external_reference?: string | null
+          failure_code?: string | null
+          failure_message?: string | null
+          id?: string
+          idempotency_key: string
+          payment_method: string
+          provider_code: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          authorized_at?: string | null
+          captured_at?: string | null
+          checkout_session_id?: string
+          created_at?: string
+          currency_code?: string
+          external_reference?: string | null
+          failure_code?: string | null
+          failure_message?: string | null
+          id?: string
+          idempotency_key?: string
+          payment_method?: string
+          provider_code?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_payment_intents_checkout_session_id_fkey"
+            columns: ["checkout_session_id"]
+            isOneToOne: false
+            referencedRelation: "checkout_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_payment_webhook_events: {
+        Row: {
+          created_at: string
+          event_type: string
+          id: string
+          payment_intent_id: string | null
+          processed_at: string | null
+          processing_error: string | null
+          provider_code: string
+          provider_event_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_type: string
+          id?: string
+          payment_intent_id?: string | null
+          processed_at?: string | null
+          processing_error?: string | null
+          provider_code: string
+          provider_event_id: string
+        }
+        Update: {
+          created_at?: string
+          event_type?: string
+          id?: string
+          payment_intent_id?: string | null
+          processed_at?: string | null
+          processing_error?: string | null
+          provider_code?: string
+          provider_event_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_payment_webhook_events_payment_intent_id_fkey"
+            columns: ["payment_intent_id"]
+            isOneToOne: false
+            referencedRelation: "platform_payment_intents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_catalog: {
         Row: {
           base_unit: string | null
@@ -949,31 +1238,40 @@ export type Database = {
       product_categories: {
         Row: {
           created_at: string
+          description: string | null
+          icon_key: string | null
           id: string
           is_active: boolean
           name: string
           parent_id: string | null
           slug: string
           sort_order: number
+          vertical_code: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
+          description?: string | null
+          icon_key?: string | null
           id?: string
           is_active?: boolean
           name: string
           parent_id?: string | null
           slug: string
           sort_order?: number
+          vertical_code?: string
         }
         Update: {
           created_at?: string
+          description?: string | null
+          icon_key?: string | null
           id?: string
           is_active?: boolean
           name?: string
           parent_id?: string | null
           slug?: string
           sort_order?: number
+          vertical_code?: string
         }
         Relationships: [
           {
@@ -1012,6 +1310,127 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      recipe_ingredients: {
+        Row: {
+          created_at: string
+          id: string
+          ingredient_name: string
+          is_optional: boolean
+          preparation_note: string | null
+          product_id: string | null
+          quantity: number
+          recipe_id: string
+          sort_order: number
+          unit: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          ingredient_name: string
+          is_optional?: boolean
+          preparation_note?: string | null
+          product_id?: string | null
+          quantity: number
+          recipe_id: string
+          sort_order?: number
+          unit: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          ingredient_name?: string
+          is_optional?: boolean
+          preparation_note?: string | null
+          product_id?: string | null
+          quantity?: number
+          recipe_id?: string
+          sort_order?: number
+          unit?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipe_ingredients_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "product_catalog"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recipe_ingredients_recipe_id_fkey"
+            columns: ["recipe_id"]
+            isOneToOne: false
+            referencedRelation: "recipes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recipes: {
+        Row: {
+          cook_minutes: number | null
+          created_at: string
+          created_by: string
+          cuisine: string | null
+          default_servings: number
+          description: string | null
+          id: string
+          image_urls: NonNullable<Json>
+          instructions: NonNullable<Json>
+          meal_type: string
+          prep_minutes: number | null
+          retailer_id: string | null
+          slug: string | null
+          status: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          cook_minutes?: number | null
+          created_at?: string
+          created_by: string
+          cuisine?: string | null
+          default_servings?: number
+          description?: string | null
+          id?: string
+          image_urls?: NonNullable<Json>
+          instructions?: NonNullable<Json>
+          meal_type?: string
+          prep_minutes?: number | null
+          retailer_id?: string | null
+          slug?: string | null
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          cook_minutes?: number | null
+          created_at?: string
+          created_by?: string
+          cuisine?: string | null
+          default_servings?: number
+          description?: string | null
+          id?: string
+          image_urls?: NonNullable<Json>
+          instructions?: NonNullable<Json>
+          meal_type?: string
+          prep_minutes?: number | null
+          retailer_id?: string | null
+          slug?: string | null
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipes_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: false
+            referencedRelation: "retailers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       retailer_integrations: {
         Row: {
@@ -1100,54 +1519,192 @@ export type Database = {
           },
         ]
       }
-      retailer_products: {
+      retailer_product_option_groups: {
         Row: {
-          barcode: string | null
           created_at: string
-          display_name: string | null
           id: string
-          is_active: boolean
-          is_published: boolean
-          metadata: NonNullable<Json>
-          pack_quantity: number
-          pack_unit: string
-          product_id: string
+          is_required: boolean
+          maximum_selected: number
+          minimum_selected: number
+          name: string
           retailer_id: string
-          retailer_sku: string
+          retailer_product_id: string
+          selection_type: string
+          sort_order: number
           updated_at: string
         }
         ComputedFields: never
         Insert: {
-          barcode?: string | null
           created_at?: string
-          display_name?: string | null
           id?: string
-          is_active?: boolean
-          is_published?: boolean
-          metadata?: NonNullable<Json>
-          pack_quantity?: number
-          pack_unit?: string
-          product_id: string
+          is_required?: boolean
+          maximum_selected?: number
+          minimum_selected?: number
+          name: string
           retailer_id: string
-          retailer_sku: string
+          retailer_product_id: string
+          selection_type?: string
+          sort_order?: number
           updated_at?: string
         }
         Update: {
+          created_at?: string
+          id?: string
+          is_required?: boolean
+          maximum_selected?: number
+          minimum_selected?: number
+          name?: string
+          retailer_id?: string
+          retailer_product_id?: string
+          selection_type?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "retailer_product_option_groups_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: false
+            referencedRelation: "retailers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retailer_product_option_groups_retailer_product_id_fkey"
+            columns: ["retailer_product_id"]
+            isOneToOne: false
+            referencedRelation: "retailer_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      retailer_product_options: {
+        Row: {
+          attributes: NonNullable<Json>
+          created_at: string
+          id: string
+          is_available: boolean
+          name: string
+          option_group_id: string
+          price_delta: number
+          retailer_id: string
+          sort_order: number
+        }
+        ComputedFields: never
+        Insert: {
+          attributes?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          is_available?: boolean
+          name: string
+          option_group_id: string
+          price_delta?: number
+          retailer_id: string
+          sort_order?: number
+        }
+        Update: {
+          attributes?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          is_available?: boolean
+          name?: string
+          option_group_id?: string
+          price_delta?: number
+          retailer_id?: string
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "retailer_product_options_option_group_id_fkey"
+            columns: ["option_group_id"]
+            isOneToOne: false
+            referencedRelation: "retailer_product_option_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retailer_product_options_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: false
+            referencedRelation: "retailers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      retailer_products: {
+        Row: {
+          attributes: NonNullable<Json>
+          barcode: string | null
+          created_at: string
+          display_name: string | null
+          id: string
+          image_urls: NonNullable<Json>
+          is_active: boolean
+          is_featured: boolean
+          is_published: boolean
+          listing_type: string
+          metadata: NonNullable<Json>
+          pack_quantity: number
+          pack_unit: string
+          parent_product_id: string | null
+          product_id: string
+          retailer_id: string
+          retailer_sku: string
+          short_description: string | null
+          sort_order: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attributes?: NonNullable<Json>
           barcode?: string | null
           created_at?: string
           display_name?: string | null
           id?: string
+          image_urls?: NonNullable<Json>
           is_active?: boolean
+          is_featured?: boolean
           is_published?: boolean
+          listing_type?: string
           metadata?: NonNullable<Json>
           pack_quantity?: number
           pack_unit?: string
+          parent_product_id?: string | null
+          product_id: string
+          retailer_id: string
+          retailer_sku: string
+          short_description?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          attributes?: NonNullable<Json>
+          barcode?: string | null
+          created_at?: string
+          display_name?: string | null
+          id?: string
+          image_urls?: NonNullable<Json>
+          is_active?: boolean
+          is_featured?: boolean
+          is_published?: boolean
+          listing_type?: string
+          metadata?: NonNullable<Json>
+          pack_quantity?: number
+          pack_unit?: string
+          parent_product_id?: string | null
           product_id?: string
           retailer_id?: string
           retailer_sku?: string
+          short_description?: string | null
+          sort_order?: number
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "retailer_products_parent_product_id_fkey"
+            columns: ["parent_product_id"]
+            isOneToOne: false
+            referencedRelation: "retailer_products"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "retailer_products_product_id_fkey"
             columns: ["product_id"]
@@ -1166,15 +1723,21 @@ export type Database = {
       }
       retailers: {
         Row: {
+          business_timezone: string
           country_code: string
+          cover_image_url: string | null
           created_at: string
           created_by: string
+          default_language: string
           description: string | null
           id: string
           legal_name: string | null
+          logo_url: string | null
           merchant_type: string
           name: string
           onboarding_completed_at: string | null
+          public_email: string | null
+          public_phone: string | null
           slug: string
           status: string
           support_email: string | null
@@ -1183,15 +1746,21 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          business_timezone?: string
           country_code?: string
+          cover_image_url?: string | null
           created_at?: string
           created_by: string
+          default_language?: string
           description?: string | null
           id?: string
           legal_name?: string | null
+          logo_url?: string | null
           merchant_type?: string
           name: string
           onboarding_completed_at?: string | null
+          public_email?: string | null
+          public_phone?: string | null
           slug: string
           status?: string
           support_email?: string | null
@@ -1199,15 +1768,21 @@ export type Database = {
           website_url?: string | null
         }
         Update: {
+          business_timezone?: string
           country_code?: string
+          cover_image_url?: string | null
           created_at?: string
           created_by?: string
+          default_language?: string
           description?: string | null
           id?: string
           legal_name?: string | null
+          logo_url?: string | null
           merchant_type?: string
           name?: string
           onboarding_completed_at?: string | null
+          public_email?: string | null
+          public_phone?: string | null
           slug?: string
           status?: string
           support_email?: string | null
@@ -1475,6 +2050,10 @@ export type Database = {
         }
         Returns: string
       }
+      confirm_shopper_delivery_received: {
+        Args: { p_order_id: string }
+        Returns: undefined
+      }
       get_merchant_intelligence: {
         Args: { p_from: string; p_retailer_id: string; p_to: string }
         Returns: {
@@ -1520,6 +2099,14 @@ export type Database = {
       sync_basket_items: {
         Args: { p_basket_id: string; p_items: Json }
         Returns: undefined
+      }
+      transition_driver_delivery_job: {
+        Args: {
+          p_delivery_job_id: string
+          p_next_status: string
+          p_note?: string
+        }
+        Returns: string
       }
       transition_merchant_order: {
         Args: { p_next_status: string; p_note?: string; p_order_id: string }
