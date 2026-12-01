@@ -84,6 +84,15 @@ type MealInput = {
   ingredients: MealIngredient[]
 }
 
+type CheckoutResult = {
+  checkout_session_id: string
+  checkout_code: string
+  merchant_order_count: number
+  subtotal: number
+  delivery_total: number
+  total_amount: number
+}
+
 type Props = {
   page: ShopperPage
   products: Product[]
@@ -118,6 +127,16 @@ type Props = {
   onSaveMeal: (input: MealInput) => Promise<void>
   onRemoveMeal: (mealId: string, planId: string) => Promise<void>
   onSaveProfile: (input: { display_name: string; preferred_language: 'en' | 'sw'; shopper_analytics_consent: boolean }) => Promise<void>
+  onCreateCheckout: (input: {
+    idempotencyKey: string
+    entries: Array<{
+      storeId: string
+      fulfillmentType: 'delivery' | 'pickup'
+      address: string
+      phone: string
+      instructions: string
+    }>
+  }) => Promise<CheckoutResult>
 }
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
@@ -161,6 +180,23 @@ export default function ShopperPages(props: Props) {
   const [checkoutPhone, setCheckoutPhone] = useState('')
   const [checkoutInstructions, setCheckoutInstructions] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'mobile_money'|'card'|'bank_transfer'>('mobile_money')
+  const [checkoutSubmitting, setCheckoutSubmitting] = useState(false)
+  const [checkoutError, setCheckoutError] = useState('')
+  const [checkoutReceipt, setCheckoutReceipt] = useState<CheckoutResult | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('solo-basket:pending-checkout:v1')
+      return raw ? JSON.parse(raw) as CheckoutResult : null
+    } catch { return null }
+  })
+  const [checkoutIdempotencyKey] = useState(() => {
+    try {
+      const stored = window.sessionStorage.getItem('solo-basket:checkout-idempotency:v1')
+      if (stored && /^[0-9a-f-]{36}$/i.test(stored)) return stored
+      const key = crypto.randomUUID()
+      window.sessionStorage.setItem('solo-basket:checkout-idempotency:v1', key)
+      return key
+    } catch { return crypto.randomUUID() }
+  })
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [analyticsConsent, setAnalyticsConsent] = useState(props.shopperAnalyticsConsent)
@@ -277,6 +313,39 @@ export default function ShopperPages(props: Props) {
     || (fulfilmentByStore[group.storeId] === 'pickup' && group.pickupEnabled))
   const needsDeliveryAddress = checkoutGroups.some(group => fulfilmentByStore[group.storeId] === 'delivery')
   const checkoutIsSample = checkoutGroups.some(group => group.storeId === '__sample__' || group.lines.some(line => line.product.priceSource !== 'retailer'))
+
+  const checkoutCanBeCreated =
+    checkoutGroups.length > 0 &&
+    !checkoutIsSample &&
+    checkoutMinimumsMet &&
+    checkoutOptionsValid &&
+    (!needsDeliveryAddress || (checkoutAddress.trim().length >= 5 && checkoutPhone.trim().length >= 6)) &&
+    !checkoutSubmitting &&
+    !checkoutReceipt
+
+  async function createCheckout() {
+    if (!checkoutCanBeCreated) return
+    setCheckoutSubmitting(true)
+    setCheckoutError('')
+    try {
+      const result = await props.onCreateCheckout({
+        idempotencyKey: checkoutIdempotencyKey,
+        entries: checkoutGroups.map(group => ({
+          storeId: group.storeId,
+          fulfillmentType: fulfilmentByStore[group.storeId],
+          address: checkoutAddress.trim(),
+          phone: checkoutPhone.trim(),
+          instructions: checkoutInstructions.trim(),
+        })),
+      })
+      setCheckoutReceipt(result)
+      try { window.sessionStorage.setItem('solo-basket:pending-checkout:v1', JSON.stringify(result)) } catch {}
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'We could not create your checkout. Your basket has been kept safe. Please try again.')
+    } finally {
+      setCheckoutSubmitting(false)
+    }
+  }
 
   if (page === 'marketplace') return <ShopperMarketplace onSelectStore={props.onSelectStore} onSell={props.onSell}/>
   if (page === 'orders') return <ShopperOrders householdId={household?.id} signedIn={signedIn} onSignIn={props.onSignIn}/>
@@ -444,8 +513,9 @@ export default function ShopperPages(props: Props) {
           <div className="checkout-summary-row"><span>Products subtotal</span><b>{money(subtotal)}</b></div>
           <div className="checkout-summary-row"><span>Delivery total</span><b>{money(deliveryTotal)}</b></div>
           <div className="checkout-summary-total"><span>Total</span><b>{money(checkoutTotal)}</b></div>
-          <button className="workspace-primary-button" disabled title="Secure payment is not activated until a payment provider and merchant settlement account are connected.">Pay securely · {money(checkoutTotal)} <ArrowRight size={16}/></button>
-          <div className="checkout-provider-pending"><Clock3 size={16}/><span><b>Secure payment connection pending</b><small>Your payment method selection is saved in this review. Payment and order submission will activate after the gateway is configured.</small></span></div>
+          <button className="workspace-primary-button" disabled={!checkoutCanBeCreated} onClick={() => void createCheckout()}>{checkoutSubmitting ? 'Creating checkout…' : checkoutReceipt ? 'Checkout created · awaiting payment' : 'Create checkout · '+money(checkoutTotal)} <ArrowRight size={16}/></button>
+          {checkoutError && <div className="checkout-alert" role="alert"><b>Checkout was not created</b><span>{checkoutError}</span></div>}
+          {checkoutReceipt ? <div className="checkout-created" role="status"><div className="checkout-created-icon"><Check size={17}/></div><div><b>Checkout {checkoutReceipt.checkout_code} created</b><span>{checkoutReceipt.merchant_order_count} merchant order{checkoutReceipt.merchant_order_count===1?'':'s'} are waiting for verified payment.</span><small>Payment has not been taken. The payment-provider connection is still pending, so merchants will not receive a paid order yet.</small></div></div> : <div className="checkout-provider-pending"><Clock3 size={16}/><span><b>Payment provider setup pending</b><small>This step safely creates an unpaid checkout. A configured provider and verified merchant settlement setup are required before payment can be collected.</small></span></div>}
           {!checkoutMinimumsMet && <p className="checkout-warning">One or more merchant minimums have not been reached.</p>}
           {!checkoutOptionsValid && <p className="checkout-warning">Select an available fulfilment option for every business.</p>}
           {needsDeliveryAddress && (!checkoutAddress.trim() || !checkoutPhone.trim()) && <p className="checkout-warning">Add a delivery address and contact phone to finish the review.</p>}
