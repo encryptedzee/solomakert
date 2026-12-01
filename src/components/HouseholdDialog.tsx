@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 import { Home, X } from 'lucide-react'
 import type { HouseholdPreferences, HouseholdProfile } from '../lib/useShopperAccount'
 
@@ -18,6 +19,7 @@ type Props = {
 const diets = ['Vegetarian', 'Halal', 'No pork', 'Dairy-free', 'Gluten-free']
 
 export default function HouseholdDialog({ initialHousehold, initialPreferences, onClose, onSave }: Props) {
+  const dialogRef = useDialogAccessibility<HTMLElement>(true)
   const [name, setName] = useState(initialHousehold?.display_name || 'My household')
   const [size, setSize] = useState(initialHousehold?.household_size ?? 2)
   const [city, setCity] = useState(initialHousehold?.city ?? 'Dar es Salaam')
