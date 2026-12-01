@@ -1097,6 +1097,7 @@ export type Database = {
           authorized_at: string | null
           captured_at: string | null
           checkout_session_id: string
+          checkout_url: string | null
           created_at: string
           currency_code: string
           external_reference: string | null
@@ -1115,6 +1116,7 @@ export type Database = {
           authorized_at?: string | null
           captured_at?: string | null
           checkout_session_id: string
+          checkout_url?: string | null
           created_at?: string
           currency_code?: string
           external_reference?: string | null
@@ -1132,6 +1134,7 @@ export type Database = {
           authorized_at?: string | null
           captured_at?: string | null
           checkout_session_id?: string
+          checkout_url?: string | null
           created_at?: string
           currency_code?: string
           external_reference?: string | null
