@@ -28,20 +28,6 @@ function constantTimeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
-async function signRawBody(secret: string, rawBody: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signed = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));
-  let binary = "";
-  for (const byte of signed) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
 async function recordWebhookEvent(
   providerEventId: string,
   eventType: string,
@@ -100,15 +86,15 @@ Deno.serve(async (req: Request) => {
   }
 
   const rawBody = await req.text();
-  const signature = req.headers.get("flutterwave-signature") ?? "";
-  if (!signature) return reply(401, { error: "Invalid payment signature." });
+  // Flutterwave's current webhook contract sends the configured dashboard
+  // secret hash verbatim in the "verif-hash" header. It is not an HMAC
+  // signature of the request body.
+  const signature = req.headers.get("verif-hash") ?? "";
+  if (!signature || !constantTimeEqual(signature, FLW_SECRET_HASH)) {
+    return reply(401, { error: "Invalid payment signature." });
+  }
 
   try {
-    const expectedSignature = await signRawBody(FLW_SECRET_HASH, rawBody);
-    if (!constantTimeEqual(signature, expectedSignature)) {
-      return reply(401, { error: "Invalid payment signature." });
-    }
-
     let payload: Record<string, unknown>;
     try {
       const parsed = JSON.parse(rawBody);
