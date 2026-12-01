@@ -1,0 +1,258 @@
+import { useMemo, useState } from 'react'
+import {
+  ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
+  Leaf, Minus, Plus, Search, Settings, ShoppingBasket, Sparkles, Trash2, Utensils,
+  Wallet, X, Heart, ChevronRight, LogOut, House, Users, Globe2, ChefHat,
+} from 'lucide-react'
+import type { Product } from '../data/catalogue'
+import type { HouseholdPreferences, HouseholdProfile, MealIngredient, MealPlanRecord, PlannedMealRecord } from '../lib/useShopperAccount'
+
+export type ShopperPage = 'home' | 'shop' | 'plan' | 'basket' | 'saved' | 'account' | 'insights' | 'settings'
+
+const money = (value: number) => new Intl.NumberFormat('en-TZ', { style: 'currency', currency: 'TZS', maximumFractionDigits: 0 }).format(value)
+const localDate = (date = new Date()) => {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+const shiftDate = (value: string, days: number) => {
+  const date = new Date(value + 'T12:00:00')
+  date.setDate(date.getDate() + days)
+  return localDate(date)
+}
+
+type Recipe = {
+  id: string
+  name: string
+  description: string
+  slot: PlannedMealRecord['meal_slot']
+  image: string
+  ingredients: MealIngredient[]
+  duration: number
+}
+const recipes: Recipe[] = [
+  { id: 'veg-rice', name: 'Vegetable rice', description: 'A simple family rice bowl with fresh vegetables', slot: 'lunch', image: '/approved-assets/meal-planner.webp', duration: 30, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Fresh Tomatoes', quantity: 2, unit: 'each' }, { name: 'Baby spinach', quantity: 1, unit: 'pack' }] },
+  { id: 'tomato-eggs', name: 'Tomato & eggs', description: 'A quick, filling breakfast or light supper', slot: 'breakfast', image: '/approved-assets/product-tomatoes.webp', duration: 15, ingredients: [{ name: 'Farm eggs', quantity: 6, unit: 'eggs' }, { name: 'Fresh Tomatoes', quantity: 3, unit: 'each' }, { name: 'White Bread', quantity: 1, unit: 'loaf' }] },
+  { id: 'milk-oats', name: 'Milk & oats', description: 'A warm breakfast made from everyday staples', slot: 'breakfast', image: '/approved-assets/product-milk.webp', duration: 10, ingredients: [{ name: 'Whole Milk', quantity: 1, unit: 'litre' }, { name: 'Rolled oats', quantity: 0.5, unit: 'kg' }, { name: 'Bananas', quantity: 2, unit: 'each' }] },
+  { id: 'greens-rice', name: 'Rice with greens', description: 'Rice served with a side of leafy greens', slot: 'dinner', image: '/approved-assets/product-bananas.webp', duration: 25, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Baby spinach', quantity: 1, unit: 'pack' }, { name: 'Fresh Tomatoes', quantity: 2, unit: 'each' }] },
+]
+
+type MealInput = {
+  meal_plan_id: string
+  meal_date: string
+  meal_slot: PlannedMealRecord['meal_slot']
+  title: string
+  servings: number
+  ingredients: MealIngredient[]
+}
+
+type Props = {
+  page: ShopperPage
+  products: Product[]
+  basket: Record<string, number>
+  saved: string[]
+  subtotal: number
+  count: number
+  budgetTarget: number
+  budgetState: 'unset' | 'within' | 'close' | 'over'
+  household: HouseholdProfile | null
+  preferences: HouseholdPreferences | null
+  plans: MealPlanRecord[]
+  signedIn: boolean
+  email: string
+  busy?: boolean
+  onChangePage: (page: ShopperPage) => void
+  onQuantity: (id: string, delta: number) => void
+  onToggleSaved: (id: string) => void
+  onProduct: (id: string) => void
+  onEditHousehold: () => void
+  onSignIn: () => void
+  onSignOut: () => void
+  onCreatePlan: (input: { title: string; start_date: string; end_date: string }) => Promise<MealPlanRecord>
+  onSaveMeal: (input: MealInput) => Promise<void>
+  onRemoveMeal: (mealId: string, planId: string) => Promise<void>
+  onSaveProfile: (input: { display_name: string; preferred_language: 'en' | 'sw' }) => Promise<void>
+}
+
+function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+  return <div className="workspace-heading"><div><span className="workspace-eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action}</div>
+}
+
+function ProductGrid({ products, basket, saved, onQuantity, onToggleSaved, onProduct }: Pick<Props, 'products'|'basket'|'saved'|'onQuantity'|'onToggleSaved'|'onProduct'>) {
+  if (!products.length) return <div className="workspace-empty"><Search size={28}/><b>No products here yet</b><span>Try another category or check back when a retailer publishes more products.</span></div>
+  return <div className="workspace-product-grid">
+    {products.map(product => <article className="workspace-product-card" key={product.id}>
+      <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
+      <div className="workspace-product-copy"><button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button><p>{product.detail}</p><span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span><div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" onClick={() => onQuantity(product.id, 1)}>Add <Plus size={13}/></button>}</div></div>
+    </article>)}
+  </div>
+}
+
+export default function ShopperPages(props: Props) {
+  const { page, products, basket, saved, subtotal, count, budgetTarget, budgetState, household, preferences, plans, signedIn, email } = props
+  const [planTitle, setPlanTitle] = useState('My weekly meal plan')
+  const [planDate, setPlanDate] = useState(localDate())
+  const [planSlot, setPlanSlot] = useState<PlannedMealRecord['meal_slot']>('dinner')
+  const [servings, setServings] = useState(household?.household_size ?? 2)
+  const [selectedRecipe, setSelectedRecipe] = useState(recipes[0].id)
+  const [savingMeal, setSavingMeal] = useState(false)
+  const [planMessage, setPlanMessage] = useState('')
+  const [language, setLanguage] = useState<'en'|'sw'>('en')
+  const [settingsMessage, setSettingsMessage] = useState('')
+  const [settingsBusy, setSettingsBusy] = useState(false)
+  const [basketNote, setBasketNote] = useState('')
+
+  const allMeals = useMemo(() => plans.flatMap(plan => plan.planned_meals.map(meal => ({ ...meal, planTitle: plan.title, planId: plan.id }))).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [plans])
+  const savedProducts = products.filter(product => saved.includes(product.id))
+  const basketProducts = products.filter(product => (basket[product.id] ?? 0) > 0)
+  const remaining = budgetTarget - subtotal
+  const progress = budgetTarget > 0 ? Math.min(100, subtotal / budgetTarget * 100) : 0
+  const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? plans[0] ?? null
+  const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0]
+
+  async function addMealToPlan() {
+    setSavingMeal(true)
+    setPlanMessage('')
+    try {
+      let plan = activePlan
+      if (!plan) {
+        plan = await props.onCreatePlan({ title: planTitle.trim() || 'My weekly meal plan', start_date: planDate, end_date: shiftDate(planDate, 6) })
+      }
+      await props.onSaveMeal({
+        meal_plan_id: plan.id,
+        meal_date: planDate,
+        meal_slot: planSlot,
+        title: selectedMeal.name,
+        servings,
+        ingredients: selectedMeal.ingredients.map(ingredient => ({ ...ingredient, quantity: ingredient.quantity * servings / Math.max(1, household?.household_size ?? 2) })),
+      })
+      setPlanMessage(`${selectedMeal.name} added to ${plan.title}.`)
+    } catch (error) {
+      setPlanMessage(error instanceof Error ? error.message : 'Could not save this meal.')
+    } finally {
+      setSavingMeal(false)
+    }
+  }
+
+  async function removeMeal(meal: PlannedMealRecord) {
+    try {
+      await props.onRemoveMeal(meal.id, meal.meal_plan_id)
+      setPlanMessage('Meal removed from your plan.')
+    } catch (error) {
+      setPlanMessage(error instanceof Error ? error.message : 'Could not remove this meal.')
+    }
+  }
+
+  function addPlanIngredientsToBasket() {
+    const grouped = new Map<string, number>()
+    for (const meal of allMeals) {
+      for (const ingredient of meal.ingredients) {
+        const product = products.find(item => {
+          const name = item.name.toLowerCase()
+          const wanted = ingredient.name.toLowerCase()
+          return name.includes(wanted) || wanted.includes(name) ||
+            (wanted.includes('rice') && name.includes('rice')) ||
+            (wanted.includes('tomato') && name.includes('tomato')) ||
+            (wanted.includes('spinach') && name.includes('spinach')) ||
+            (wanted.includes('banana') && name.includes('banana')) ||
+            (wanted.includes('milk') && name.includes('milk')) ||
+            (wanted.includes('egg') && name.includes('egg')) ||
+            (wanted.includes('bread') && name.includes('bread')) ||
+            (wanted.includes('oat') && name.includes('oat'))
+        })
+        if (product) grouped.set(product.id, (grouped.get(product.id) ?? 0) + Math.max(1, Math.ceil(ingredient.quantity)))
+      }
+    }
+    if (!grouped.size) {
+      setPlanMessage('Your planned ingredients do not match products in the current catalogue yet.')
+      return
+    }
+    grouped.forEach((quantity, id) => props.onQuantity(id, quantity))
+    setPlanMessage(`Added ${grouped.size} matched ingredient products to your basket. Review quantities before shopping.`)
+    props.onChangePage('basket')
+  }
+
+  if (page === 'shop') {
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="THE SHOP" title="Find your everyday essentials" description="Browse the available catalogue, check pack sizes and build your basket." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>}/>
+      <div className="workspace-filter-row">{['All items', ...Array.from(new Set(products.map(product => product.category)))].map(category => <button key={category} onClick={() => { const node = document.querySelector<HTMLInputElement>('#product-search'); if (node) node.value = ''; }} className="workspace-filter-chip" data-category={category}>{category}</button>)}</div>
+      <ProductGrid products={products} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>
+    </section>
+  }
+
+  if (page === 'plan') {
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="SOLO BASKET PLANNING" title="Plan meals. Shop with purpose." description="Create a weekly meal plan, combine ingredients and send matched products to your basket." action={<div className="workspace-plan-week"><CalendarDays size={16}/> 7-day planner</div>}/>
+      <div className="workspace-plan-grid">
+        <div className="workspace-plan-builder">
+          <div className="workspace-plan-card-head"><span className="workspace-kicker">BUILD YOUR WEEK</span><span className="workspace-plan-icon"><ChefHat size={20}/></span></div>
+          <label className="workspace-field">Plan name<input value={planTitle} onChange={event => setPlanTitle(event.target.value)} maxLength={70}/></label>
+          <div className="workspace-plan-fields"><label className="workspace-field">Meal date<input type="date" value={planDate} onChange={event => setPlanDate(event.target.value)}/></label><label className="workspace-field">Meal type<select value={planSlot} onChange={event => setPlanSlot(event.target.value as PlannedMealRecord['meal_slot'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option></select></label></div>
+          <label className="workspace-field">How many people?<select value={servings} onChange={event => setServings(Number(event.target.value))}>{Array.from({length:12},(_,index)=>index+1).map(size=><option value={size} key={size}>{size} {size===1?'person':'people'}</option>)}</select></label>
+          <div className="workspace-recipe-label">Choose a starting meal</div>
+          <div className="workspace-recipe-picker">{recipes.map(recipe=><button key={recipe.id} onClick={() => {setSelectedRecipe(recipe.id);setPlanSlot(recipe.slot)}} className={selectedRecipe===recipe.id?'workspace-recipe-option selected':'workspace-recipe-option'}><img src={recipe.image} alt="" loading="lazy"/><span><b>{recipe.name}</b><small><Clock3 size={12}/> {recipe.duration} min · {recipe.slot}</small></span>{selectedRecipe===recipe.id?<Check size={17}/>:<ChevronRight size={16}/>}</button>)}</div>
+          <div className="workspace-selected-ingredients"><b>Ingredients in this meal</b>{selectedMeal.ingredients.map(item=><div key={item.name}><span>{item.name}</span><small>{item.quantity} {item.unit}</small></div>)}</div>
+          <button className="workspace-primary-button" disabled={savingMeal} onClick={addMealToPlan}>{savingMeal?'Saving meal…':signedIn?'Add meal to my plan':'Add to this browser plan'} <ArrowRight size={16}/></button>
+          {!signedIn&&<p className="workspace-subnote">Your guest plan stays in this browser. Sign in to save meal plans to your household account.</p>}
+          {planMessage&&<p className="workspace-feedback" role="status">{planMessage}</p>}
+        </div>
+        <div className="workspace-plan-schedule">
+          <div className="workspace-plan-card-head"><div><span className="workspace-kicker">YOUR SCHEDULE</span><h2>{activePlan?.title || 'Your meal week'}</h2></div><span className="workspace-meal-count">{allMeals.length} meals</span></div>
+          {allMeals.length ? <div className="workspace-scheduled-meals">{allMeals.map(meal=><article key={meal.id} className="workspace-scheduled-meal"><div className="workspace-meal-day"><b>{new Date(meal.meal_date+'T12:00:00').toLocaleDateString('en-TZ',{weekday:'short'})}</b><span>{new Date(meal.meal_date+'T12:00:00').toLocaleDateString('en-TZ',{day:'numeric',month:'short'})}</span></div><div className="workspace-meal-description"><b>{meal.title}</b><small>{meal.meal_slot} · {meal.servings} servings</small><span>{meal.ingredients.map(item=>item.name).join(' · ')}</span></div><button aria-label={`Remove ${meal.title}`} onClick={() => removeMeal(meal)}><Trash2 size={15}/></button></article>)}</div> : <div className="workspace-empty"><CalendarDays size={30}/><b>Your week is still open</b><span>Add a meal from the planner to start building a consolidated shopping list.</span></div>}
+          <div className="workspace-plan-actions"><button className="workspace-primary-button" disabled={!allMeals.length} onClick={addPlanIngredientsToBasket}><ShoppingBasket size={16}/> Build basket from this plan</button><button className="workspace-light-button" onClick={() => props.onChangePage('shop')}>Browse all groceries</button></div>
+        </div>
+      </div>
+    </section>
+  }
+
+  if (page === 'basket') {
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="YOUR SHOPPING LIST" title="Your basket, in one place" description="Everything you've picked so far, with a running total and your household budget." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('shop')}><ArrowLeft size={15}/> Continue shopping</button>}/>
+      <div className="workspace-basket-layout">
+        <div className="workspace-basket-list">{basketProducts.length ? basketProducts.map(product=><article className="workspace-basket-item" key={product.id}><img src={product.image} alt={product.name} loading="lazy"/><div className="workspace-basket-detail"><b>{product.name}</b><span>{product.detail}</span><small>{money(product.price)} / {product.unit}</small></div><div className="workspace-stepper"><button onClick={() => props.onQuantity(product.id,-1)} aria-label={`Remove one ${product.name}`}><Minus size={13}/></button><b>{basket[product.id]}</b><button onClick={() => props.onQuantity(product.id,1)} aria-label={`Add one ${product.name}`}><Plus size={13}/></button></div><strong>{money(product.price*basket[product.id])}</strong><button className="workspace-remove" onClick={() => props.onQuantity(product.id,-basket[product.id])} aria-label={`Remove ${product.name}`}><Trash2 size={16}/></button></article>) : <div className="workspace-empty"><ShoppingBasket size={32}/><b>Your basket is empty</b><span>Start with fruit, vegetables and everyday essentials.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Explore groceries <ArrowRight size={15}/></button></div>}</div>
+        <aside className="workspace-basket-summary"><span className="workspace-kicker">BASKET SUMMARY</span><h2>{count} {count===1?'item':'items'}</h2><div className="workspace-total-row"><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="workspace-total-row"><span>Delivery</span><b>Not included</b></div><div className="workspace-total-row total"><span>Estimated total</span><b>{money(subtotal)}</b></div>
+          {budgetTarget>0?<div className={`workspace-budget-card ${budgetState}`}><div className="workspace-budget-heading"><span>Household budget</span><b>{Math.round(progress)}%</b></div><div className="workspace-budget-track"><span style={{width:`${progress}%`}}/></div><div className="workspace-budget-values"><span>Spent {money(subtotal)}</span><b>{remaining<0?money(Math.abs(remaining))+' over':money(Math.max(0,remaining))+' left'}</b></div><small>{budgetState==='over'?'You are over your target. Reduce quantities or swap items.':budgetState==='close'?'Getting close to your planned budget.':'You are within your planned budget.'}</small></div>:<button className="workspace-light-button" onClick={props.onEditHousehold}>Set a household budget</button>}
+          <div className="workspace-checkout-honesty"><b>Retailer checkout is not connected yet</b><span>This basket is for planning and review. It does not place an order or reserve stock.</span></div><button className="workspace-primary-button" disabled title="Checkout will be enabled after a real retailer integration is connected.">Continue to retailer <ArrowRight size={15}/></button><p className="workspace-subnote">Sample prices are demonstrations. Final price, availability and delivery are confirmed by the retailer.</p>
+          {basketNote&&<p className="workspace-feedback">{basketNote}</p>}
+        </aside>
+      </div>
+    </section>
+  }
+
+  if (page === 'saved') {
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="YOUR COLLECTION" title="Saved for later" description="Keep the groceries you buy often or want to remember for another shop." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('shop')}><Search size={16}/> Discover products</button>}/>
+      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Find products <ArrowRight size={15}/></button></div>}
+    </section>
+  }
+
+  if (page === 'account') {
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="YOUR HOUSEHOLD" title="Your account and household" description="Keep your household details and shopping preferences up to date."/>
+      <div className="workspace-account-grid">
+        <article className="workspace-account-card workspace-account-main"><div className="workspace-profile-avatar"><CircleUserRound size={30}/></div><span className="workspace-kicker">SIGNED {signedIn?'IN':'OUT'}</span><h2>{household?.display_name || (signedIn ? 'Your Solo Basket account' : 'Shop as a guest')}</h2><p>{signedIn ? email : 'You can browse and build a basket without an account. Sign in to save household information and meal plans across devices.'}</p>{signedIn?<><div className="workspace-info-row"><span>Household size</span><b>{household?.household_size ?? 'Not set'} {household?.household_size===1?'person':'people'}</b></div><div className="workspace-info-row"><span>Location</span><b>{[household?.city,household?.region].filter(Boolean).join(', ') || 'Not set'}</b></div><button className="workspace-primary-button" onClick={props.onEditHousehold}>Edit household details <ArrowRight size={15}/></button><button className="workspace-danger-button" onClick={props.onSignOut}><LogOut size={15}/> Sign out</button></>:<button className="workspace-primary-button" onClick={props.onSignIn}>Sign in or create account <ArrowRight size={15}/></button>}</article>
+        <article className="workspace-account-card"><span className="workspace-kicker">SHOPPING PREFERENCES</span><h2>Your household profile</h2><div className="workspace-info-row"><span>Weekly budget</span><b>{preferences?.budget_target ? money(preferences.budget_target) : 'Not set'}</b></div><div className="workspace-info-row"><span>Food preferences</span><b>{preferences?.dietary_preferences?.length ? preferences.dietary_preferences.join(', ') : 'Not set'}</b></div><p>Household preferences can guide planning and basket review. Product filters will only use dietary tags when retailer data provides them.</p><button className="workspace-light-button" onClick={props.onEditHousehold}>Manage preferences</button></article>
+      </div>
+    </section>
+  }
+
+  if (page === 'insights') {
+    const categories = Array.from(new Set(basketProducts.map(product=>product.category))).map(category => ({ category, value: basketProducts.filter(product=>product.category===category).reduce((sum,product)=>sum+product.price*basket[product.id],0) }))
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="YOUR SHOPPING SNAPSHOT" title="See where your basket stands" description="A simple view of your current basket and budget. We only show information that is available from your saved data."/>
+      <div className="workspace-insight-metrics"><article><span>Basket total</span><b>{money(subtotal)}</b><small>{count} items selected</small></article><article><span>Saved products</span><b>{saved.length}</b><small>Items in your favourites</small></article><article><span>Household size</span><b>{household?.household_size ?? '—'}</b><small>{household?.display_name || 'Household not set up'}</small></article><article><span>Budget remaining</span><b>{budgetTarget?money(Math.max(0,remaining)):'—'}</b><small>{budgetTarget?budgetState==='over'?'Currently over budget':'Against your household target':'Set a budget to track spending'}</small></article></div>
+      <div className="workspace-insight-card"><span className="workspace-kicker">BASKET BY CATEGORY</span><h2>Your current product mix</h2>{categories.length?categories.map(item=><div className="workspace-category-metric" key={item.category}><span>{item.category}</span><div><i style={{width:`${subtotal?item.value/subtotal*100:0}%`}}/></div><b>{money(item.value)}</b></div>):<div className="workspace-empty"><Wallet size={28}/><b>No basket activity yet</b><span>Add some groceries to see your category mix.</span></div>}</div>
+      <p className="workspace-subnote">These are current basket calculations, not behavioural analytics or retailer market insights.</p>
+    </section>
+  }
+
+  if (page === 'settings') {
+    return <section className="shopper-workspace">
+      <PageHeading eyebrow="PREFERENCES & ACCESS" title="Settings" description="Manage how Solo Basket supports your household and account."/>
+      <div className="workspace-settings-layout"><article className="workspace-account-card"><span className="workspace-kicker">HOUSEHOLD & BUDGET</span><h2>Shopping preferences</h2><p>Update household size, city, weekly budget, dietary preferences and excluded ingredients in one place.</p><button className="workspace-primary-button" onClick={props.onEditHousehold}>Open household settings <ArrowRight size={15}/></button></article><article className="workspace-account-card"><span className="workspace-kicker">LANGUAGE</span><h2>Preferred language</h2><p>Choose the language you would like to use. More translated product labels will follow as the catalogue expands.</p><label className="workspace-field">Language<select value={language} onChange={event=>setLanguage(event.target.value as 'en'|'sw')}><option value="en">English</option><option value="sw">Kiswahili</option></select></label><button className="workspace-primary-button" disabled={!signedIn||settingsBusy} onClick={async()=>{setSettingsBusy(true);setSettingsMessage('');try{await props.onSaveProfile({display_name:household?.display_name||email.split('@')[0]||'Shopper',preferred_language:language});setSettingsMessage('Language preference saved to your profile.')}catch(error){setSettingsMessage(error instanceof Error?error.message:'Could not save your settings.')}finally{setSettingsBusy(false)}}}>{settingsBusy?'Saving…':'Save language preference'}</button>{!signedIn&&<p className="workspace-subnote">Sign in to save language settings to your account.</p>}{settingsMessage&&<p className="workspace-feedback" role="status">{settingsMessage}</p>}</article><article className="workspace-account-card"><span className="workspace-kicker">PRIVACY & TRUST</span><h2>Your shopping data</h2><p>Household settings and baskets are private to your account. Retailer analytics will use authorised, consent-aware data and will distinguish observed activity from derived insights.</p></article></div>
+    </section>
+  }
+
+  return <section className="shopper-workspace"><PageHeading eyebrow="SOLO BASKET" title="Welcome back to smarter shopping" description="Choose a part of your shopping experience to continue."/><div className="workspace-account-grid"><button className="workspace-account-card workspace-launch-card" onClick={()=>props.onChangePage('shop')}><ShoppingBasket size={24}/><b>Shop groceries</b><span>Browse products and build a basket</span><ArrowRight size={16}/></button><button className="workspace-account-card workspace-launch-card" onClick={()=>props.onChangePage('plan')}><CalendarDays size={24}/><b>Plan your meals</b><span>Turn your meal week into a shopping list</span><ArrowRight size={16}/></button><button className="workspace-account-card workspace-launch-card" onClick={()=>props.onChangePage('saved')}><Heart size={24}/><b>Saved products</b><span>Return to your usual groceries</span><ArrowRight size={16}/></button></div></section>
+}
