@@ -37,10 +37,6 @@ const basket=basketByStoreId[currentBasketKey]??{};
 const setBasket=(update:Record<string,number>|((previous:Record<string,number>)=>Record<string,number>))=>{
   setBasketByStoreId(previous=>({...previous,[currentBasketKey]:typeof update==='function'?update(previous[currentBasketKey]??{}):update}));
 };
-const basketId=basketIdsByStore[currentBasketKey]??null;
-const setBasketId=(id:string|null)=>{
-  setBasketIdsByStore(previous=>{const next={...previous};if(id)next[currentBasketKey]=id;else delete next[currentBasketKey];return next;});
-};
 const catalogueIsLive=liveCatalogue.catalogue?.source==='retailer';
 const signedIn=Boolean(account.session?.user);
 useEffect(()=>{
@@ -224,29 +220,104 @@ useEffect(()=>{
 },[basketByStoreId,basketIdsByStore,basketReady,signedIn,account.session?.user.id,productsByStore]);
 
 
-useEffect(()=>{if(basketReady)writeBasketSnapshot({ownerUserId:snapshotOwnerId,basket});},[basket,basketReady,snapshotOwnerId]);
 useEffect(()=>{
-  if(!signedIn||!basketReady||!basketId||!account.session?.user)return;
+  if(basketReady)writeStoreBasketSnapshot({ownerUserId:snapshotOwnerId,baskets:basketByStoreId});
+},[basketByStoreId,basketReady,snapshotOwnerId]);
+
+useEffect(()=>{
+  if(!signedIn||!basketReady||!account.session?.user)return;
   const userId=account.session.user.id;
   const timer=window.setTimeout(()=>{
-    account.persistBasket(basketId,basket,catalogueProducts)
-      .then(()=>{setSnapshotOwnerId(userId);setSyncMessage('Basket saved');})
-      .catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not save your basket.'));
+    const saveAll=async()=>{
+      const nextIds={...basketIdsByStore};
+      for(const [storeId,quantities] of Object.entries(basketByStoreId)){
+        if(!/^[0-9a-f-]{36}$/i.test(storeId)||!Object.values(quantities).some(quantity=>quantity>0))continue;
+        const productList=productsByStore[storeId]??[];
+        if(!productList.length)continue;
+        let id=nextIds[storeId];
+        if(!id){
+          const restored=await account.restoreBasket(productList,storeId);
+          if(!restored)continue;
+          id=restored.basketId;
+          nextIds[storeId]=id;
+        }
+        await account.persistBasket(id,quantities,productList);
+      }
+      setBasketIdsByStore(nextIds);
+      setSnapshotOwnerId(userId);
+    };
+    saveAll().catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not save all store baskets.'));
   },450);
   return()=>window.clearTimeout(timer);
-},[basket,basketId,basketReady,signedIn,account.session?.user.id,catalogueProducts]);
+},[basketByStoreId,basketIdsByStore,basketReady,signedIn,account.session?.user.id,productsByStore]);
 
 const filtered=useMemo(()=>{const list=catalogueProducts.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return list},[catalogueProducts,category,query,savedOnly,saved]);
 const visibleProducts=showAllProducts?filtered:filtered.slice(0,4);
-const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0),count=Object.values(basket).reduce((a,b)=>a+b,0),subtotal=basketItems.reduce((a,p)=>a+p.price*basket[p.id],0);
-const qty=(id:string,d:number)=>setBasket(old=>{const next={...old,[id]:Math.min(99,Math.max(0,(old[id]??0)+d))};if(!next[id])delete next[id];return next});
+const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0);
+const count=Object.values(basketByStoreId).reduce((total,storeBasket)=>total+Object.values(storeBasket).reduce((sum,quantity)=>sum+quantity,0),0);
+const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantities])=>{
+  const productList=storeProductsById[storeId]??[];
+  const store=liveCatalogue.catalogue?.stores.find(item=>item.id===storeId);
+  return productList.filter(product=>(quantities[product.id]??0)>0).map(product=>({
+    storeId,
+    storeName:store?.name??'Sample catalogue',
+    retailerName:store?.retailerName??'Solo Basket sample catalogue',
+    deliveryEnabled:store?.deliveryEnabled??false,
+    pickupEnabled:store?.pickupEnabled??false,
+    defaultDeliveryFee:store?.defaultDeliveryFee??null,
+    minimumOrderAmount:store?.minimumOrderAmount??null,
+    product,
+    quantity:quantities[product.id],
+  }));
+});
+const subtotal=allBasketLines.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
+const quantityAtStore=(storeId:string,id:string,d:number)=>setBasketByStoreId(previous=>{
+  const current=previous[storeId]??{};
+  const next={...current,[id]:Math.min(99,Math.max(0,(current[id]??0)+d))};
+  if(!next[id])delete next[id];
+  return {...previous,[storeId]:next};
+});
+const qty=(id:string,d:number)=>quantityAtStore(currentBasketKey,id,d);
+const handleSelectStore=async(nextStoreId:string)=>{
+  if(!nextStoreId||nextStoreId===liveCatalogue.selectedStoreId)return;
+  const previousStoreId=liveCatalogue.selectedStoreId;
+  if(signedIn&&previousStoreId){
+    const quantities=basketByStoreId[previousStoreId]??{};
+    const productList=productsByStore[previousStoreId]??[];
+    if(productList.length&&Object.values(quantities).some(quantity=>quantity>0)){
+      let id=basketIdsByStore[previousStoreId];
+      if(!id){
+        const restored=await account.restoreBasket(productList,previousStoreId);
+        if(restored){id=restored.basketId;setBasketIdsByStore(old=>({...old,[previousStoreId]:id!}));}
+      }
+      if(id)await account.persistBasket(id,quantities,productList);
+    }
+  }
+  liveCatalogue.setSelectedStoreId(nextStoreId);
+};
 const toggleSaved=(id:string)=>{const removing=saved.includes(id);setSaved(old=>removing?old.filter(x=>x!==id):[...old,id]);const product=catalogueProducts.find(item=>item.id===id);if(signedIn&&account.household&&product?.retailerProductId){(removing?account.removeSavedItem(product.retailerProductId):account.saveItem(product.retailerProductId)).then(()=>setSyncMessage(removing?'Removed from your saved products.':'Saved to your household account.')).catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not sync this saved product.'));}};
 const budgetTarget=Number(account.householdPreferences?.budget_target??0);
 const budgetRemaining=budgetTarget-subtotal;
 const budgetProgress=budgetTarget>0?Math.min(100,(subtotal/budgetTarget)*100):0;
 const budgetState=budgetTarget<=0?'unset':subtotal>budgetTarget?'over':subtotal>=budgetTarget*.85?'close':'within';
 const openHousehold=()=>{setShowAccountMenu(false);signedIn?setShowHousehold(true):setShowAccount(true)};
-const handleSignOut=async()=>{try{if(basketId&&account.session?.user)await account.persistBasket(basketId,basket,catalogueProducts);await account.signOut();setShowAccountMenu(false);setShowHousehold(false);setSyncMessage('You have signed out. Your saved basket remains in your account.');}catch(error){setSyncMessage(error instanceof Error?error.message:'Could not save your basket before signing out. Please try again.')}};
+const handleSignOut=async()=>{
+  try{
+    if(account.session?.user){
+      for(const [storeId,id] of Object.entries(basketIdsByStore)){
+        const quantities=basketByStoreId[storeId]??{};
+        const productList=productsByStore[storeId]??[];
+        if(id&&productList.length)await account.persistBasket(id,quantities,productList);
+      }
+    }
+    await account.signOut();
+    setShowAccountMenu(false);
+    setShowHousehold(false);
+    setSyncMessage('You have signed out. Your saved basket remains in your account.');
+  }catch(error){
+    setSyncMessage(error instanceof Error?error.message:'Could not save your baskets before signing out. Please try again.');
+  }
+};
 const handleCreateMealPlan=async(input:{title:string;start_date:string;end_date:string}):Promise<MealPlanRecord>=>{
   if(signedIn){const plan=await account.createMealPlan(input);setMealPlans(old=>[plan,...old]);return plan}
   const plan:MealPlanRecord={id:'guest-plan-'+Date.now(),title:input.title,start_date:input.start_date,end_date:input.end_date,status:'active',planned_meals:[]};
@@ -301,7 +372,7 @@ return <div className="app-shell">
     <label className="top-search"><Search size={19}/><input id="product-search" value={query} onChange={event=>{setQuery(event.target.value);setShowAllProducts(true);setSavedOnly(false);setActivePage('shop');}} placeholder="Search for products... (e.g. fresh milk, tomatoes)"/><Search size={19} className="top-search-end"/></label>
     <div className="topbar-right">
       <div className="location-chip"><MapPin size={18}/><span>Dar es Salaam</span><ChevronDown size={15}/></div>
-      {liveCatalogue.catalogue && liveCatalogue.catalogue.stores.length>0?<select className="header-store-select" aria-label="Choose shopping store" value={liveCatalogue.selectedStoreId??''} disabled={count>0} onChange={event=>liveCatalogue.setSelectedStoreId(event.target.value)}>{liveCatalogue.catalogue.stores.map(store=><option key={store.id} value={store.id}>{store.retailerName} · {store.name}</option>)}</select>:null}
+      {liveCatalogue.catalogue && liveCatalogue.catalogue.stores.length>0?<select className="header-store-select" aria-label="Choose shopping store" value={liveCatalogue.selectedStoreId??''} onChange={event=>void handleSelectStore(event.target.value)}>{liveCatalogue.catalogue.stores.map(store=><option key={store.id} value={store.id}>{store.retailerName} · {store.name}</option>)}</select>:null}
       <button className="notification-button" aria-label="Shopping insights" onClick={()=>goToPage('insights')}><Bell size={20}/><span/></button>
       {signedIn?<div className="account-menu-wrap"><button className="account-top-button" aria-expanded={showAccountMenu} onClick={()=>setShowAccountMenu(value=>!value)}><span className="account-avatar">{account.session?.user.email?.slice(0,2).toUpperCase()||'SB'}</span><span className="account-name">{account.household?.display_name||'My Account'}</span><ChevronDown size={14}/></button>{showAccountMenu&&<div className="account-menu"><span className="account-menu-email">{account.session?.user.email}</span><button onClick={openHousehold}><House size={15}/> Household settings</button><button className="signout-action" onClick={handleSignOut}><LogOut size={15}/> Sign out</button></div>}</div>:<button className="account-top-button" onClick={()=>setShowAccount(true)}><span className="account-avatar">SB</span><span className="account-name">Sign in</span><ChevronDown size={14}/></button>}
     </div>
@@ -311,7 +382,7 @@ return <div className="app-shell">
     {liveCatalogue.error?<div className="sync-notice" role="status">Retailer catalogue unavailable. Showing sample products. {liveCatalogue.error}</div>:null}
     {liveCatalogue.catalogue?.message?<div className="sync-notice" role="status">{liveCatalogue.catalogue.message}</div>:null}
     {syncMessage?<div className="sync-notice" role="status">{syncMessage}<button onClick={()=>setSyncMessage('')} aria-label="Dismiss notice"><X size={14}/></button></div>:null}
-    {count>0&&(liveCatalogue.catalogue?.stores.length??0)>1?<p className="catalogue-note">Finish or clear this basket before changing stores so products and prices stay together.</p>:null}
+    {count>0&&(liveCatalogue.catalogue?.stores.length??0)>1?<p className="catalogue-note">Each store keeps its own basket. Your selected stores can be reviewed together before checkout.</p>:null}
     {activePage==='home'?<>
     <div className="approved-dashboard-grid">
       <div className="approved-main-column">
@@ -378,9 +449,11 @@ return <div className="app-shell">
       signedIn={signedIn}
       email={account.session?.user.email??''}
       onChangePage={goToPage}
-      onSelectStore={storeId=>{liveCatalogue.setSelectedStoreId(storeId);goToPage('shop');}}
+      onSelectStore={storeId=>{void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
       onQuantity={qty}
+      basketLines={allBasketLines}
+      onQuantityAtStore={quantityAtStore}
       onToggleSaved={toggleSaved}
       onProduct={setSelectedProductId}
       onEditHousehold={openHousehold}
