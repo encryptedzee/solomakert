@@ -46,6 +46,22 @@ const setBasket=(update:Record<string,number>|((previous:Record<string,number>)=
 const catalogueIsLive=liveCatalogue.catalogue?.source==='retailer';
 const signedIn=Boolean(account.session?.user);
 useEffect(()=>{
+  const params=new URLSearchParams(window.location.search);
+  const returnedCheckoutId=params.get('solo_checkout_id');
+  const returnedIntentId=params.get('solo_payment_intent_id');
+  if(!returnedCheckoutId||!/^[0-9a-f-]{36}$/i.test(returnedCheckoutId))return;
+  if(returnedIntentId&&!/^[0-9a-f-]{36}$/i.test(returnedIntentId))return;
+  setActivePage('orders');
+  setSyncMessage('You have returned from the payment provider. Solo Basket is checking the provider-verified result; an order is marked paid only after server verification.');
+  params.delete('solo_checkout_id');
+  params.delete('solo_payment_intent_id');
+  params.delete('status');
+  params.delete('tx_ref');
+  params.delete('transaction_id');
+  const remaining=params.toString();
+  window.history.replaceState({},'',window.location.pathname+(remaining?'?'+remaining:'')+window.location.hash);
+},[]);
+useEffect(()=>{
   const syncRoute=()=>setIsMerchantRoute(window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
   window.addEventListener('popstate',syncRoute);
   return()=>window.removeEventListener('popstate',syncRoute);
