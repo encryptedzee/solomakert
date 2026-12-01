@@ -448,6 +448,14 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (locationWatch.current !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatch.current)
   }, [])
 
+  useEffect(() => {
+    if (tab === 'driver' || !trackingJobId) return
+    if (locationWatch.current !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatch.current)
+    locationWatch.current = null
+    setTrackingJobId(null)
+    setMessage('Location sharing stopped because you left the driver workspace.')
+  }, [tab, trackingJobId])
+
   const currentStore = stores.find(item => item.id === selectedStoreId) ?? stores[0] ?? null
   const pendingOrders = orders.filter(item => ['submitted', 'accepted', 'preparing', 'ready_for_dispatch'].includes(item.status))
   const openDeliveries = orders.filter(item => item.delivery && !['delivered', 'cancelled', 'failed'].includes(item.delivery.status))
