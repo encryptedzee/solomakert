@@ -240,8 +240,11 @@ export default function ShopperMarketplace({ onSelectStore, onSell }: { onSelect
                 {item.mealCount > 0 && <span><Utensils size={13}/>{item.mealCount} meals</span>}
                 {item.recipeCount > 0 && <span><Clock3 size={13}/>{item.recipeCount} recipes</span>}
               </div>
-              <div className="marketplace-store-locations">{item.stores.slice(0, 2).map(store => <span key={store.id}><MapPin size={12}/>{[store.name, store.city].filter(Boolean).join(' · ')}</span>)}{item.stores.length > 2 && <small>+{item.stores.length - 2} more locations</small>}</div>
-              <button disabled={!item.stores.length} onClick={() => item.stores[0] && onSelectStore(item.stores[0].id)}>{verticalMatches(vertical, 'grocery') ? 'Shop supermarket' : verticalMatches(vertical, 'restaurant') ? 'Explore restaurant' : 'Explore business'} <ArrowRight size={15}/></button>
+              {item.stores.length > 1 ? <div className="marketplace-store-locations marketplace-store-location-choices" aria-label="Choose a business location">
+                {item.stores.map(store => <button type="button" key={store.id} onClick={() => onSelectStore(store.id)}><MapPin size={12}/><span>{[store.name, store.city].filter(Boolean).join(' · ') || 'Business location'}</span><ArrowRight size={12}/></button>)}
+              </div> : <div className="marketplace-store-locations">{item.stores.map(store => <span key={store.id}><MapPin size={12}/>{[store.name, store.city].filter(Boolean).join(' · ') || 'Business location'}</span>)}</div>}
+              {item.stores.length === 1 && <button onClick={() => onSelectStore(item.stores[0].id)}>{verticalMatches(vertical, 'grocery') ? 'Shop supermarket' : verticalMatches(vertical, 'restaurant') ? 'Explore restaurant' : 'Explore business'} <ArrowRight size={15}/></button>}
+              {!item.stores.length && <button disabled>{verticalMatches(vertical, 'grocery') ? 'Supermarket' : verticalMatches(vertical, 'restaurant') ? 'Restaurant' : 'Business'} not available <ArrowRight size={15}/></button>}
             </div>
           </article>
         })}</div> :
