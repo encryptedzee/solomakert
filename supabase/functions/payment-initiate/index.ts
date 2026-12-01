@@ -265,12 +265,11 @@ Deno.serve(async (req: Request) => {
       return reply(409, { code: "INVALID_SETTLEMENT_SPLIT", error: "The merchant settlement split could not be calculated safely." });
     }
 
-    const settlementSplitSnapshot = orders.map(order => ({
-      retailer_id: order.retailer_id,
-      merchant_order_id: order.id,
-      amount: Number(order.total_amount),
-      currency_code: order.currency_code,
-      split_ratio: (splitByDestination.get(destinationByRetailer.get(order.retailer_id)!) ?? 0) / ratioDivisor,
+    const settlementSplitSnapshot = splitWeights.map(([destination, amountCents]) => ({
+      retailer_ids: retailerIds.filter(retailerId => destinationByRetailer.get(retailerId) === destination),
+      amount_cents: amountCents,
+      currency_code: "TZS",
+      split_ratio: amountCents / ratioDivisor,
     }));
 
     const { data: intent, error: insertError } = await admin
