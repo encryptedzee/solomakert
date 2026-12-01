@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadShopperCatalogue, type ShopperCatalogueResult } from './shopperCatalogue'
+import { supabase } from '../lib/supabase'
 
 export function useShopperCatalogue() {
   const [catalogue, setCatalogue] = useState<ShopperCatalogueResult | null>(null)
@@ -26,6 +27,24 @@ export function useShopperCatalogue() {
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
+  }, [selectedStoreId])
+
+  useEffect(() => {
+    const client = supabase
+    if (!client || !selectedStoreId) return
+    const channel = client.channel('shopper-inventory-' + selectedStoreId)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'inventory_snapshots',
+        filter: 'store_id=eq.' + selectedStoreId,
+      }, () => {
+        loadShopperCatalogue(selectedStoreId)
+          .then(result => setCatalogue(result))
+          .catch(reason => setError(reason instanceof Error ? reason.message : 'Could not refresh stock availability.'))
+      })
+      .subscribe()
+    return () => { void client.removeChannel(channel) }
   }, [selectedStoreId])
 
   return { catalogue, selectedStoreId, setSelectedStoreId, loading, error }
