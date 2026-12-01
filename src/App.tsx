@@ -41,6 +41,33 @@ const savedStorageKey=signedIn&&account.session?.user?`solo-basket:saved-product
 useEffect(()=>{try{const raw=window.localStorage.getItem(savedStorageKey);const parsed:unknown=raw?JSON.parse(raw):[];const local=Array.isArray(parsed)?parsed.flatMap((id):string[]=>typeof id==='number'&&Number.isSafeInteger(id)&&id>0?['demo:'+id]:typeof id==='string'&&/^(demo:[1-9][0-9]*|retailer:[0-9a-f-]{36})$/i.test(id)?[id]:[]):[];setSaved(old=>Array.from(new Set([...old,...local])));}catch{}},[savedStorageKey]);
 useEffect(()=>{try{window.localStorage.setItem(savedStorageKey,JSON.stringify(saved));}catch{}},[saved,savedStorageKey]);
 useEffect(()=>{if(!signedIn||account.accountLoading||!account.household||!account.session?.user)return;let cancelled=false;account.loadSavedItems().then(remote=>{if(!cancelled)setSaved(old=>Array.from(new Set([...old,...remote])));}).catch(error=>{if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Could not load saved products.');});return()=>{cancelled=true;};},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id]);
+useEffect(()=>{
+  if(!signedIn||account.accountLoading||!account.household||!account.session?.user)return;
+  const guestKey='solo-basket:saved-products:v1:guest';
+  let guestIds:string[]=[];
+  try{
+    const parsed:unknown=JSON.parse(window.localStorage.getItem(guestKey)??'[]');
+    guestIds=Array.isArray(parsed)?Array.from(new Set(parsed.filter((id):id is string=>typeof id==='string'&&/^(demo:[1-9][0-9]*|retailer:[0-9a-f-]{36})$/i.test(id)) as string[])):[];
+  }catch{return}
+  if(!guestIds.length)return;
+  let cancelled=false;
+  const merged=Array.from(new Set([...saved,...guestIds]));
+  setSaved(old=>Array.from(new Set([...old,...guestIds])));
+  try{window.localStorage.setItem(`solo-basket:saved-products:v1:${account.session.user.id}`,JSON.stringify(merged))}catch{}
+  const retailerIds=Array.from(new Set(guestIds.flatMap(id=>{
+    const product=catalogueProducts.find(item=>item.id===id);
+    return product?.retailerProductId?[product.retailerProductId]:[];
+  })));
+  Promise.all(retailerIds.map(id=>account.saveItem(id))).then(()=>{
+    if(cancelled)return;
+    window.localStorage.removeItem(guestKey);
+    setSyncMessage('Your guest favourites have been moved into your account.');
+  }).catch(error=>{
+    if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Some saved products could not be synced yet. They remain on this device.');
+  });
+  return()=>{cancelled=true};
+},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,catalogueProducts]);
+
 useEffect(()=>{if(!signedIn||account.accountLoading||!account.household)return;const retailerIds=saved.flatMap(id=>{const product=catalogueProducts.find(item=>item.id===id);return product?.retailerProductId?[product.retailerProductId]:[];});if(!retailerIds.length)return;let cancelled=false;Promise.all(retailerIds.map(id=>account.saveItem(id))).then(()=>{if(!cancelled)setSyncMessage('Saved products synced to your household.');}).catch(error=>{if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Could not sync saved products.');});return()=>{cancelled=true;};},[saved,signedIn,account.accountLoading,account.household?.id,catalogueProducts]);
 useEffect(()=>{if(signedIn&&!account.accountLoading&&!account.household)setShowHousehold(true);},[signedIn,account.accountLoading,account.household?.id]);
 useEffect(()=>{
