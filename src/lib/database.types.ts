@@ -26,6 +26,7 @@ export type Database = {
           product_name_snapshot: string
           quantity: number
           retailer_product_id: string | null
+          selected_option_ids: string[]
           unit: string
           unit_price_snapshot: number
           updated_at: string
@@ -644,6 +645,8 @@ export type Database = {
           order_id: string
           product_id: string | null
           product_name_snapshot: string
+          option_price_delta: number
+          selected_options_snapshot: Json
           quantity: number
           recipe_title_snapshot: string | null
           retailer_product_id: string | null
@@ -660,6 +663,8 @@ export type Database = {
           order_id: string
           product_id?: string | null
           product_name_snapshot: string
+          option_price_delta?: number
+          selected_options_snapshot?: Json
           quantity: number
           recipe_title_snapshot?: string | null
           retailer_product_id?: string | null
