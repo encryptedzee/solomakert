@@ -164,6 +164,7 @@ export function useShopperAccount() {
       .order('updated_at', { ascending: false })
       .limit(1)
     if (basketError) throw basketError
+
     let basketId = baskets?.[0]?.id
     if (!basketId) {
       const { data, error } = await supabase.from('baskets').insert({
@@ -174,15 +175,20 @@ export function useShopperAccount() {
       if (error) throw error
       basketId = data.id
     }
+
     const { data: rows, error } = await supabase
       .from('basket_items')
-      .select('product_name_snapshot, quantity')
+      .select('client_product_key, product_name_snapshot, quantity')
       .eq('basket_id', basketId)
     if (error) throw error
+
     const restored: Record<number, number> = {}
     for (const row of rows ?? []) {
-      const product = products.find(p => p.name === row.product_name_snapshot)
-      if (product) restored[product.id] = Number(row.quantity)
+      const byStableKey = row.client_product_key
+        ? products.find(product => row.client_product_key === `demo:${product.id}`)
+        : undefined
+      const product = byStableKey ?? products.find(item => item.name === row.product_name_snapshot)
+      if (product) restored[product.id] = (restored[product.id] ?? 0) + Number(row.quantity)
     }
     return { basketId, basket: restored }
   }, [household, session])
@@ -193,23 +199,20 @@ export function useShopperAccount() {
     products: ShopperProduct[],
   ) => {
     if (!supabase) throw new Error('Supabase is not configured.')
-    const rows = products
+    const items = products
       .filter(product => (basket[product.id] ?? 0) > 0)
       .map(product => ({
-        basket_id: basketId,
-        product_id: null,
-        retailer_product_id: null,
+        client_product_key: `demo:${product.id}`,
         product_name_snapshot: product.name,
         quantity: basket[product.id],
         unit: product.unit,
         unit_price_snapshot: product.price,
       }))
-    const { error: deleteError } = await supabase.from('basket_items').delete().eq('basket_id', basketId)
-    if (deleteError) throw deleteError
-    if (rows.length) {
-      const { error } = await supabase.from('basket_items').insert(rows)
-      if (error) throw error
-    }
+    const { error } = await supabase.rpc('sync_basket_items', {
+      p_basket_id: basketId,
+      p_items: items,
+    })
+    if (error) throw error
   }, [])
 
   return {
