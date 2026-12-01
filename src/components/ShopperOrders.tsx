@@ -100,7 +100,18 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
           : <div className="shopper-order-cancelled"><b>{order.status==='awaiting_payment'?'Waiting for payment confirmation':order.status==='payment_failed'?'Payment not completed':order.status==='rejected'?'The merchant declined this order':'This order was cancelled'}</b><span>Check the payment status and any refund information from the payment provider.</span></div>}
           {order.fulfillment_type==='delivery' && <div className="shopper-live-delivery">
             <div><span><Truck size={17}/></span><div><b>{order.delivery?.assigned_driver_name || 'Waiting for a driver'}</b><small>{order.delivery?.assigned_driver_phone || 'The merchant has not assigned a driver yet.'}</small></div><span className="live-indicator">{isLocationFresh?'LIVE':'TRACKING'}</span></div>
-            {hasGps ? <a href={'https://www.openstreetmap.org/?mlat='+order.delivery!.current_latitude+'&mlon='+order.delivery!.current_longitude+'#map=16/'+order.delivery!.current_latitude+'/'+order.delivery!.current_longitude} target="_blank" rel="noreferrer"><MapPin size={15}/> View driver location on map <ArrowRight size={14}/></a> : <small className="delivery-no-gps">The live map will appear when the assigned driver starts sharing location.</small>}
+            {hasGps ? <div className="shopper-live-map">
+              <iframe
+                title={'Live delivery location for order '+order.order_code}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                src={'https://www.openstreetmap.org/export/embed.html?bbox='+
+                  (order.delivery!.current_longitude! - 0.012)+','+(order.delivery!.current_latitude! - 0.008)+','+
+                  (order.delivery!.current_longitude! + 0.012)+','+(order.delivery!.current_latitude! + 0.008)+
+                  '&layer=mapnik&marker='+order.delivery!.current_latitude+','+order.delivery!.current_longitude}
+              />
+              <a href={'https://www.openstreetmap.org/?mlat='+order.delivery!.current_latitude+'&mlon='+order.delivery!.current_longitude+'#map=16/'+order.delivery!.current_latitude+'/'+order.delivery!.current_longitude} target="_blank" rel="noreferrer"><MapPin size={15}/> Open larger map <ArrowRight size={14}/></a>
+            </div> : <small className="delivery-no-gps">The live map will appear when the assigned driver starts sharing location.</small>}
             {lastLocation && <small className="delivery-update-time">Last location update: {lastLocation.toLocaleTimeString()}</small>}
             {typeof address.address_line === 'string' && <small className="delivery-address"><MapPin size={13}/>{address.address_line}</small>}
           </div>}
