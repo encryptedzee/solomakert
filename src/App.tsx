@@ -274,12 +274,25 @@ const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantitie
 });
 const count=allBasketLines.reduce((total,line)=>total+line.quantity,0);
 const subtotal=allBasketLines.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
-const quantityAtStore=(storeId:string,id:string,d:number)=>setBasketByStoreId(previous=>{
-  const current=previous[storeId]??{};
-  const next={...current,[id]:Math.min(99,Math.max(0,(current[id]??0)+d))};
-  if(!next[id])delete next[id];
-  return {...previous,[storeId]:next};
-});
+const quantityAtStore=(storeId:string,id:string,d:number)=>{
+  const current=basketByStoreId[storeId]??{};
+  const product=storeProductsById[storeId]?.find(item=>item.id===id);
+  const currentQuantity=current[id]??0;
+  if(d>0&&product?.availability==='out_of_stock'){
+    setSyncMessage(product.name+' is currently reported as out of stock by this retailer.')
+    return
+  }
+  if(d>0&&product?.quantityAvailable!==null&&product?.quantityAvailable!==undefined&&currentQuantity+d>product.quantityAvailable){
+    setSyncMessage('Only '+product.quantityAvailable+' unit(s) are currently reported available for '+product.name+'.')
+    return
+  }
+  setBasketByStoreId(previous=>{
+    const currentBasket=previous[storeId]??{}
+    const next={...currentBasket,[id]:Math.min(99,Math.max(0,(currentBasket[id]??0)+d))}
+    if(!next[id])delete next[id]
+    return {...previous,[storeId]:next}
+  })
+};
 const qty=(id:string,d:number)=>quantityAtStore(currentBasketKey,id,d);
 const handleSelectStore=async(nextStoreId:string)=>{
   if(!nextStoreId||nextStoreId===liveCatalogue.selectedStoreId)return;
