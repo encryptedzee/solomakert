@@ -27,7 +27,38 @@ useEffect(()=>{
   if(!signedIn){setMealPlans(readGuestMealPlans());return}
   if(account.accountLoading||!account.household)return;
   let cancelled=false;
-  account.loadMealPlans().then(rows=>{if(!cancelled)setMealPlans(rows)}).catch(error=>{if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Could not load your meal plans.')});
+  const loadAndMergePlans=async()=>{
+    const remote=await account.loadMealPlans();
+    const guest=readGuestMealPlans();
+    if(guest.length){
+      for(const guestPlan of guest){
+        if(cancelled)return;
+        let destination=remote.find(plan=>plan.title===guestPlan.title&&plan.start_date===guestPlan.start_date&&plan.end_date===guestPlan.end_date);
+        if(!destination){
+          destination=await account.createMealPlan({title:guestPlan.title,start_date:guestPlan.start_date,end_date:guestPlan.end_date});
+          remote.unshift(destination);
+        }
+        for(const meal of guestPlan.planned_meals){
+          await account.savePlannedMeal({
+            meal_plan_id:destination.id,
+            meal_date:meal.meal_date,
+            meal_slot:meal.meal_slot,
+            title:meal.title,
+            servings:meal.servings,
+            ingredients:meal.ingredients,
+          });
+        }
+      }
+      if(cancelled)return;
+      const refreshed=await account.loadMealPlans();
+      window.localStorage.removeItem(GUEST_MEAL_PLANS_KEY);
+      setMealPlans(refreshed);
+      setSyncMessage('Your guest meal plans have been saved to your household account.');
+    }else if(!cancelled){
+      setMealPlans(remote);
+    }
+  };
+  loadAndMergePlans().catch(error=>{if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Could not load or merge your meal plans. Your browser copy is preserved.')});
   return()=>{cancelled=true};
 },[signedIn,account.accountLoading,account.household?.id]);
 useEffect(()=>{if(!signedIn){try{window.localStorage.setItem(GUEST_MEAL_PLANS_KEY,JSON.stringify(mealPlans))}catch{}}},[mealPlans,signedIn]);
