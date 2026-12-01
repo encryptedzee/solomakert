@@ -1,0 +1,852 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import {
+  Activity, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Boxes,
+  Building2, Check, ChevronDown, CircleDollarSign, Clock3, CreditCard,
+  ExternalLink, FileSpreadsheet, Globe2, HeartHandshake, LayoutDashboard,
+  Link2, LogOut, MapPin, Menu, Package, Plus, RefreshCw, Search, Settings,
+  ShieldCheck, ShoppingBag, Store, Truck, Utensils, Users, Wallet, X,
+} from 'lucide-react'
+import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import type { Database, Json } from '../lib/database.types'
+
+type Retailer = Database['public']['Tables']['retailers']['Row']
+type StoreRow = Database['public']['Tables']['stores']['Row']
+type ProductRow = Database['public']['Tables']['retailer_products']['Row']
+type CatalogRow = Database['public']['Tables']['product_catalog']['Row']
+type OrderRow = Database['public']['Tables']['merchant_orders']['Row']
+type OrderItemRow = Database['public']['Tables']['merchant_order_items']['Row']
+type DeliveryRow = Database['public']['Tables']['delivery_jobs']['Row']
+type IntegrationRow = Database['public']['Tables']['retailer_integrations']['Row']
+type MemberRow = Database['public']['Tables']['retailer_memberships']['Row']
+type MerchantRole = MemberRow['role']
+
+type MerchantAccount = { retailer: Retailer; role: MerchantRole }
+type PortalTab = 'overview' | 'orders' | 'storefront' | 'catalogue' | 'stores' | 'recipes' | 'delivery' | 'integrations' | 'intelligence' | 'team' | 'billing' | 'settings' | 'driver'
+type ProductWithCatalog = ProductRow & { catalog: CatalogRow | null; currentPrice: number | null }
+type OrderWithRelations = OrderRow & { items: OrderItemRow[]; delivery: DeliveryRow | null }
+
+const merchantTypes = [
+  { value: 'supermarket', title: 'Supermarket', detail: 'Groceries, fresh food and household essentials', icon: ShoppingBag },
+  { value: 'grocery_store', title: 'Grocery shop', detail: 'A local shop or specialist food store', icon: Store },
+  { value: 'restaurant', title: 'Restaurant', detail: 'Ready-made meals, menus and delivery', icon: Utensils },
+  { value: 'prepared_food', title: 'Bakery & prepared food', detail: 'Baked goods, prepared meals and food products', icon: HeartHandshake },
+  { value: 'retail_store', title: 'Fashion & retail', detail: 'Clothing, accessories, electronics and other goods', icon: Package },
+  { value: 'other', title: 'Other business', detail: 'A different product or service category', icon: Building2 },
+] as const
+
+const nav: { id: PortalTab; label: string; icon: typeof LayoutDashboard; group: string }[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'WORKSPACE' },
+  { id: 'orders', label: 'Orders', icon: ShoppingBag, group: 'WORKSPACE' },
+  { id: 'storefront', label: 'My storefront', icon: Store, group: 'SELLING' },
+  { id: 'catalogue', label: 'Products & catalogue', icon: Boxes, group: 'SELLING' },
+  { id: 'stores', label: 'Locations', icon: MapPin, group: 'SELLING' },
+  { id: 'recipes', label: 'Recipes & menu', icon: Utensils, group: 'SELLING' },
+  { id: 'delivery', label: 'Delivery operations', icon: Truck, group: 'OPERATIONS' },
+  { id: 'integrations', label: 'Connections', icon: Link2, group: 'OPERATIONS' },
+  { id: 'intelligence', label: 'Intelligence', icon: BarChart3, group: 'GROWTH' },
+  { id: 'team', label: 'Team & access', icon: Users, group: 'GROWTH' },
+  { id: 'billing', label: 'Subscription', icon: CreditCard, group: 'ACCOUNT' },
+  { id: 'settings', label: 'Business settings', icon: Settings, group: 'ACCOUNT' },
+]
+
+const formatMoney = (amount: number | null | undefined, currency = 'TZS') =>
+  new Intl.NumberFormat('en-TZ', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(amount || 0))
+const toSlug = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+const shortId = (value: string) => value.length > 13 ? value.slice(0, 8) + '…' + value.slice(-4) : value
+
+function Badge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'green' | 'amber' | 'red' | 'blue' }) {
+  return <span className={'merchant-badge ' + tone}>{children}</span>
+}
+
+function EmptyState({ icon: Icon, title, detail, action }: { icon: typeof Package; title: string; detail: string; action?: React.ReactNode }) {
+  return <div className="merchant-empty"><span><Icon size={25}/></span><b>{title}</b><p>{detail}</p>{action}</div>
+}
+
+function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; storeId: string; onImported: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  function parseCsv(source: string): string[][] {
+    const rows: string[][] = []
+    let row: string[] = []
+    let cell = ''
+    let quoted = false
+    for (let i = 0; i < source.length; i += 1) {
+      const char = source[i]
+      if (char === '"' && quoted && source[i + 1] === '"') { cell += '"'; i += 1 }
+      else if (char === '"') quoted = !quoted
+      else if (char === ',' && !quoted) { row.push(cell.trim()); cell = '' }
+      else if ((char === '\n' || char === '\r') && !quoted) {
+        if (char === '\r' && source[i + 1] === '\n') i += 1
+        row.push(cell.trim()); cell = ''
+        if (row.some(value => value.length)) rows.push(row)
+        row = []
+      } else cell += char
+    }
+    row.push(cell.trim())
+    if (row.some(value => value.length)) rows.push(row)
+    return rows
+  }
+
+  async function importFile(file: File) {
+    if (!supabase) return
+    setBusy(true)
+    setMessage('')
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error('Please use a CSV file smaller than 5 MB.')
+      const rows = parseCsv(await file.text())
+      if (rows.length < 2) throw new Error('The CSV needs a header row and at least one product.')
+      const headers = rows[0].map(value => value.toLowerCase().replace(/\s+/g, '_'))
+      const required = ['product_name', 'sku', 'price']
+      const missing = required.filter(field => !headers.includes(field))
+      if (missing.length) throw new Error('Missing required columns: ' + missing.join(', '))
+      const records = rows.slice(1).map(values => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ''])))
+      const { data: job, error: jobError } = await supabase.from('catalog_import_jobs').insert({
+        retailer_id: retailerId,
+        store_id: storeId,
+        source_type: 'csv',
+        status: 'queued',
+        file_name: file.name,
+        total_rows: records.length,
+        created_by: (await supabase.auth.getUser()).data.user?.id ?? null,
+      }).select('id').single()
+      if (jobError) throw jobError
+      let processed = 0
+      const failures: string[] = []
+      for (let index = 0; index < records.length; index += 1) {
+        const item = records[index]
+        const name = String(item.product_name ?? '').trim()
+        const sku = String(item.sku ?? '').trim()
+        const price = Number(item.price)
+        const packQuantity = Number(item.pack_quantity || 1)
+        const unit = String(item.unit || 'each').trim()
+        if (!name || !sku || !Number.isFinite(price) || price < 0 || !Number.isFinite(packQuantity) || packQuantity <= 0) {
+          failures.push('Row ' + (index + 2) + ': invalid name, SKU, price or pack quantity.')
+          continue
+        }
+        const { data: catalog, error: catalogError } = await supabase.from('product_catalog').insert({
+          name,
+          brand: String(item.brand || '').trim() || null,
+          description: String(item.description || '').trim() || null,
+          base_unit: unit,
+          is_active: true,
+        }).select('id').single()
+        if (catalogError || !catalog) { failures.push('Row ' + (index + 2) + ': ' + (catalogError?.message ?? 'catalogue insert failed')); continue }
+        const listingType = String(item.listing_type || 'product')
+        const validListing = ['product','prepared_meal','grocery','fashion_item','digital_item','service','other'].includes(listingType) ? listingType : 'product'
+        const { data: listing, error: listingError } = await supabase.from('retailer_products').insert({
+          retailer_id: retailerId,
+          product_id: catalog.id,
+          retailer_sku: sku,
+          display_name: name,
+          pack_quantity: packQuantity,
+          pack_unit: unit,
+          is_published: false,
+          is_active: true,
+          listing_type: validListing,
+          attributes: { category_label: String(item.category || 'General'), source: 'merchant_csv' } as Json,
+          image_urls: item.image_url ? [String(item.image_url)] as Json : [] as Json,
+        }).select('id').single()
+        if (listingError || !listing) { failures.push('Row ' + (index + 2) + ': ' + (listingError?.message ?? 'listing insert failed')); continue }
+        const { error: priceError } = await supabase.from('store_prices').insert({
+          retailer_id: retailerId,
+          store_id: storeId,
+          retailer_product_id: listing.id,
+          currency_code: 'TZS',
+          unit_price: price,
+          source: 'manual_import',
+        })
+        if (priceError) { failures.push('Row ' + (index + 2) + ': ' + priceError.message); continue }
+        processed += 1
+      }
+      await supabase.from('catalog_import_jobs').update({
+        status: 'completed',
+        processed_rows: processed,
+        failed_rows: failures.length,
+        error_summary: failures.slice(0, 8).join('\n') || null,
+        finished_at: new Date().toISOString(),
+      }).eq('id', job.id)
+      setMessage(processed + ' product(s) imported. ' + failures.length + ' row(s) need attention.')
+      onImported()
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setBusy(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
+
+  return <div className="merchant-import">
+    <div><FileSpreadsheet size={21}/><span><b>Import a product catalogue</b><small>CSV · Maximum 5 MB · Products start unpublished until reviewed</small></span></div>
+    <input ref={fileInput} type="file" accept=".csv,text/csv" onChange={event => { const file = event.target.files?.[0]; if (file) void importFile(file) }} />
+    <button disabled={busy || !storeId} onClick={() => fileInput.current?.click()}>{busy ? 'Importing…' : 'Choose CSV file'} <ArrowRight size={15}/></button>
+    {message && <p role="status">{message}</p>}
+    <details><summary>CSV format and sample</summary><code>product_name,sku,price,pack_quantity,unit,category,listing_type,image_url</code><small>Example: Long grain rice,RICE-1KG,3500,1,kg,Grocery,grocery,https://…</small></details>
+  </div>
+}
+
+export default function MerchantPortal({ onExit }: { onExit: () => void }) {
+  const [session, setSession] = useState<Session | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [authMessage, setAuthMessage] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+
+  const [accounts, setAccounts] = useState<MerchantAccount[]>([])
+  const [selectedRetailerId, setSelectedRetailerId] = useState<string | null>(null)
+  const selectedAccount = accounts.find(item => item.retailer.id === selectedRetailerId) ?? accounts[0] ?? null
+  const retailer = selectedAccount?.retailer ?? null
+  const role = selectedAccount?.role ?? null
+
+  const [tab, setTab] = useState<PortalTab>(window.location.pathname === '/driver' ? 'driver' : 'overview')
+  const [dataLoading, setDataLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [message, setMessage] = useState('')
+  const [stores, setStores] = useState<StoreRow[]>([])
+  const [products, setProducts] = useState<ProductWithCatalog[]>([])
+  const [orders, setOrders] = useState<OrderWithRelations[]>([])
+  const [integrations, setIntegrations] = useState<IntegrationRow[]>([])
+  const [members, setMembers] = useState<MemberRow[]>([])
+  const [subscription, setSubscription] = useState<Database['public']['Tables']['merchant_subscriptions']['Row'] | null>(null)
+  const [intelligence, setIntelligence] = useState<Database['public']['Functions']['get_merchant_intelligence']['Returns']>([])
+  const [drivers, setDrivers] = useState<MemberRow[]>([])
+  const [selectedStoreId, setSelectedStoreId] = useState('')
+
+  const [businessName, setBusinessName] = useState('')
+  const [businessCategory, setBusinessCategory] = useState('supermarket')
+  const [businessPhone, setBusinessPhone] = useState('')
+  const [businessEmail, setBusinessEmail] = useState('')
+  const [businessCity, setBusinessCity] = useState('Dar es Salaam')
+  const [businessAddress, setBusinessAddress] = useState('')
+  const [onboardingBusy, setOnboardingBusy] = useState(false)
+
+  const [productName, setProductName] = useState('')
+  const [productSku, setProductSku] = useState('')
+  const [productPrice, setProductPrice] = useState('')
+  const [productUnit, setProductUnit] = useState('each')
+  const [productPack, setProductPack] = useState('1')
+  const [productBrand, setProductBrand] = useState('')
+  const [productCategory, setProductCategory] = useState('General')
+  const [productListingType, setProductListingType] = useState('product')
+  const [productImage, setProductImage] = useState('')
+  const [productBusy, setProductBusy] = useState(false)
+
+  const [storeName, setStoreName] = useState('')
+  const [storeAddress, setStoreAddress] = useState('')
+  const [storeCity, setStoreCity] = useState('Dar es Salaam')
+  const [storeBusy, setStoreBusy] = useState(false)
+
+  const [recipeName, setRecipeName] = useState('')
+  const [recipeDescription, setRecipeDescription] = useState('')
+  const [recipeType, setRecipeType] = useState('main')
+  const [recipeBusy, setRecipeBusy] = useState(false)
+  const [recipes, setRecipes] = useState<Database['public']['Tables']['recipes']['Row'][]>([])
+
+  const [deliveryAssignOrder, setDeliveryAssignOrder] = useState<string | null>(null)
+  const [driverUserId, setDriverUserId] = useState('')
+  const [driverName, setDriverName] = useState('')
+  const [driverPhone, setDriverPhone] = useState('')
+  const [driverEta, setDriverEta] = useState('30')
+  const [tracking, setTracking] = useState(false)
+  const locationWatch = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!supabase) { setAuthLoading(false); return }
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      setAuthLoading(false)
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+    })
+    return () => listener.subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (!session || !supabase) { setAccounts([]); setSelectedRetailerId(null); return }
+    let cancelled = false
+    const loadAccounts = async () => {
+      const { data: memberships, error } = await supabase
+        .from('retailer_memberships')
+        .select('retailer_id, role, status')
+        .eq('user_id', session.user.id)
+        .eq('status', 'active')
+      if (error) { if (!cancelled) setMessage(error.message); return }
+      const ids = (memberships ?? []).map(item => item.retailer_id)
+      if (!ids.length) { if (!cancelled) { setAccounts([]); setSelectedRetailerId(null) }; return }
+      const { data: businesses, error: businessError } = await supabase.from('retailers').select('*').in('id', ids)
+      if (businessError) { if (!cancelled) setMessage(businessError.message); return }
+      if (cancelled) return
+      const mapped = (businesses ?? []).flatMap(business => {
+        const membership = memberships?.find(item => item.retailer_id === business.id)
+        return membership ? [{ retailer: business, role: membership.role }] : []
+      })
+      setAccounts(mapped)
+      setSelectedRetailerId(old => mapped.some(item => item.retailer.id === old) ? old : mapped[0]?.retailer.id ?? null)
+    }
+    void loadAccounts()
+    return () => { cancelled = true }
+  }, [session?.user.id])
+
+  const loadData = useCallback(async (quiet = false) => {
+    if (!supabase || !retailer) return
+    if (quiet) setRefreshing(true); else setDataLoading(true)
+    setMessage('')
+    try {
+      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult] = await Promise.all([
+        supabase.from('stores').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
+        supabase.from('retailer_products').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }),
+        supabase.from('merchant_orders').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }).limit(100),
+        supabase.from('retailer_integrations').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }),
+        supabase.from('retailer_memberships').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
+        supabase.from('merchant_subscriptions').select('*').eq('retailer_id', retailer.id).maybeSingle(),
+      ])
+      for (const result of [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult]) if (result.error) throw result.error
+      const storeRows = storeResult.data ?? []
+      const productRows = productResult.data ?? []
+      const catalogIds = Array.from(new Set(productRows.map(item => item.product_id)))
+      const [catalogResult, pricesResult, itemResult, deliveryResult] = await Promise.all([
+        catalogIds.length ? supabase.from('product_catalog').select('*').in('id', catalogIds) : Promise.resolve({ data: [], error: null }),
+        storeRows.length ? supabase.from('store_prices').select('*').eq('retailer_id', retailer.id).order('valid_from', { ascending: false }) : Promise.resolve({ data: [], error: null }),
+        (orderResult.data ?? []).length ? supabase.from('merchant_order_items').select('*').in('order_id', (orderResult.data ?? []).map(item => item.id)) : Promise.resolve({ data: [], error: null }),
+        (orderResult.data ?? []).length ? supabase.from('delivery_jobs').select('*').in('order_id', (orderResult.data ?? []).map(item => item.id)) : Promise.resolve({ data: [], error: null }),
+      ])
+      if (catalogResult.error) throw catalogResult.error
+      if (pricesResult.error) throw pricesResult.error
+      if (itemResult.error) throw itemResult.error
+      if (deliveryResult.error) throw deliveryResult.error
+      const catalogMap = new Map((catalogResult.data ?? []).map(item => [item.id, item]))
+      const latestPrices = new Map<string, number>()
+      const now = Date.now()
+      for (const price of pricesResult.data ?? []) {
+        if (!latestPrices.has(price.retailer_product_id) && new Date(price.valid_from).getTime() <= now && (!price.valid_until || new Date(price.valid_until).getTime() > now)) {
+          latestPrices.set(price.retailer_product_id, Number(price.unit_price))
+        }
+      }
+      const productsWithCatalog = productRows.map(item => ({
+        ...item,
+        catalog: catalogMap.get(item.product_id) ?? null,
+        currentPrice: latestPrices.get(item.id) ?? null,
+      }))
+      const itemsByOrder = new Map<string, OrderItemRow[]>()
+      for (const item of itemResult.data ?? []) itemsByOrder.set(item.order_id, [...(itemsByOrder.get(item.order_id) ?? []), item])
+      const deliveriesByOrder = new Map<string, DeliveryRow>()
+      for (const item of deliveryResult.data ?? []) deliveriesByOrder.set(item.order_id, item)
+      const orderRows = (orderResult.data ?? []).map(item => ({
+        ...item,
+        items: itemsByOrder.get(item.id) ?? [],
+        delivery: deliveriesByOrder.get(item.id) ?? null,
+      }))
+      setStores(storeRows)
+      setSelectedStoreId(old => storeRows.some(item => item.id === old) ? old : storeRows[0]?.id ?? '')
+      setProducts(productsWithCatalog)
+      setOrders(orderRows)
+      setIntegrations(integrationResult.data ?? [])
+      setMembers(memberResult.data ?? [])
+      setDrivers((memberResult.data ?? []).filter(item => item.role === 'driver' && item.status === 'active'))
+      setSubscription(subscriptionResult.data)
+      if (retailer.status === 'active') {
+        const from = new Date(Date.now() - 30 * 86400000).toISOString()
+        const to = new Date().toISOString()
+        const { data: insights, error: insightError } = await supabase.rpc('get_merchant_intelligence', {
+          p_retailer_id: retailer.id, p_from: from, p_to: to,
+        })
+        if (!insightError) setIntelligence(insights ?? [])
+      } else setIntelligence([])
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setDataLoading(false)
+      setRefreshing(false)
+    }
+  }, [retailer?.id, retailer?.status])
+
+  useEffect(() => { if (retailer) void loadData() }, [retailer?.id, loadData])
+
+  useEffect(() => {
+    if (!supabase || !retailer) return
+    const channel = supabase.channel('merchant-portal-' + retailer.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'merchant_orders', filter: 'retailer_id=eq.' + retailer.id }, () => { void loadData(true) })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_jobs', filter: 'retailer_id=eq.' + retailer.id }, () => { void loadData(true) })
+      .subscribe()
+    return () => { void supabase.removeChannel(channel) }
+  }, [retailer?.id, loadData])
+
+  useEffect(() => () => {
+    if (locationWatch.current !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatch.current)
+  }, [])
+
+  const currentStore = stores.find(item => item.id === selectedStoreId) ?? stores[0] ?? null
+  const pendingOrders = orders.filter(item => ['submitted', 'accepted', 'preparing', 'ready_for_dispatch'].includes(item.status))
+  const openDeliveries = orders.filter(item => item.delivery && !['delivered', 'cancelled', 'failed'].includes(item.delivery.status))
+  const publishedProducts = products.filter(item => item.is_published && item.is_active)
+  const totalOrderValue = orders.filter(item => item.payment_status === 'paid').reduce((sum, item) => sum + Number(item.total_amount ?? item.subtotal), 0)
+  const groupedNav = useMemo(() => Array.from(new Set(nav.map(item => item.group))).map(group => ({ group, items: nav.filter(item => item.group === group) })), [])
+
+  async function signIn(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    setAuthBusy(true); setAuthMessage('')
+    try {
+      if (authMode === 'signin') {
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+        if (error) throw error
+      } else {
+        const { error } = await supabase.auth.signUp({ email: email.trim(), password })
+        if (error) throw error
+        setAuthMessage('Account created. Check your email if verification is required, then sign in here.')
+        setAuthMode('signin')
+      }
+    } catch (error) { setAuthMessage(errorMessage(error)) }
+    finally { setAuthBusy(false) }
+  }
+
+  async function createBusiness(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase || !session) return
+    setOnboardingBusy(true); setMessage('')
+    try {
+      const slug = toSlug(businessName) + '-' + Math.random().toString(36).slice(2, 6)
+      const { data: created, error: retailerError } = await supabase.from('retailers').insert({
+        name: businessName.trim(),
+        slug,
+        merchant_type: businessCategory,
+        created_by: session.user.id,
+        status: 'pending',
+        public_phone: businessPhone.trim() || null,
+        public_email: businessEmail.trim() || session.user.email || null,
+      }).select('*').single()
+      if (retailerError || !created) throw retailerError ?? new Error('Could not create your merchant account.')
+      const { error: membershipError } = await supabase.from('retailer_memberships').insert({
+        retailer_id: created.id,
+        user_id: session.user.id,
+        role: 'owner',
+        status: 'active',
+      })
+      if (membershipError) throw membershipError
+      const { error: storefrontError } = await supabase.from('merchant_storefronts').insert({
+        retailer_id: created.id,
+        slug,
+        display_name: businessName.trim(),
+        primary_vertical: businessCategory === 'restaurant' || businessCategory === 'prepared_food' ? 'restaurant' : businessCategory === 'retail_store' ? 'fashion' : businessCategory === 'supermarket' || businessCategory === 'grocery_store' ? 'grocery' : 'general',
+        public_phone: businessPhone.trim() || null,
+        public_email: businessEmail.trim() || session.user.email || null,
+        is_published: false,
+      })
+      if (storefrontError) throw storefrontError
+      const { error: storeError } = await supabase.from('stores').insert({
+        retailer_id: created.id,
+        name: businessName.trim() + ' · Main location',
+        store_code: 'MAIN',
+        status: 'draft',
+        country_code: 'TZ',
+        currency_code: 'TZS',
+        city: businessCity.trim(),
+        address_line: businessAddress.trim() || null,
+      })
+      if (storeError) throw storeError
+      setAccounts(old => [...old, { retailer: created, role: 'owner' }])
+      setSelectedRetailerId(created.id)
+      setTab('overview')
+      setMessage('Your business workspace is ready. Your storefront remains private until the business is verified and activated.')
+    } catch (error) { setMessage(errorMessage(error)) }
+    finally { setOnboardingBusy(false) }
+  }
+
+  async function addProduct(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase || !retailer || !currentStore) return
+    setProductBusy(true); setMessage('')
+    try {
+      const price = Number(productPrice)
+      const pack = Number(productPack)
+      if (!productName.trim() || !productSku.trim() || !Number.isFinite(price) || price < 0 || !Number.isFinite(pack) || pack <= 0) {
+        throw new Error('Enter a product name, SKU, valid price and pack quantity.')
+      }
+      const { data: catalog, error: catalogError } = await supabase.from('product_catalog').insert({
+        name: productName.trim(),
+        brand: productBrand.trim() || null,
+        base_unit: productUnit,
+        is_active: true,
+      }).select('id').single()
+      if (catalogError || !catalog) throw catalogError ?? new Error('Catalogue record was not created.')
+      const { data: listing, error: listingError } = await supabase.from('retailer_products').insert({
+        retailer_id: retailer.id,
+        product_id: catalog.id,
+        retailer_sku: productSku.trim(),
+        display_name: productName.trim(),
+        pack_quantity: pack,
+        pack_unit: productUnit,
+        is_published: false,
+        is_active: true,
+        listing_type: productListingType,
+        attributes: { category_label: productCategory } as Json,
+        image_urls: productImage.trim() ? [productImage.trim()] as Json : [] as Json,
+      }).select('id').single()
+      if (listingError || !listing) throw listingError ?? new Error('Merchant listing was not created.')
+      const { error: priceError } = await supabase.from('store_prices').insert({
+        retailer_id: retailer.id,
+        store_id: currentStore.id,
+        retailer_product_id: listing.id,
+        unit_price: price,
+        currency_code: 'TZS',
+        source: 'merchant_portal',
+      })
+      if (priceError) throw priceError
+      setProductName(''); setProductSku(''); setProductPrice(''); setProductBrand(''); setProductImage('')
+      setMessage('Product saved as a draft. Review it and publish after your business is activated.')
+      await loadData(true)
+    } catch (error) { setMessage(errorMessage(error)) }
+    finally { setProductBusy(false) }
+  }
+
+  async function publishProduct(product: ProductWithCatalog) {
+    if (!supabase || !retailer) return
+    const { error } = await supabase.from('retailer_products').update({ is_published: !product.is_published }).eq('id', product.id).eq('retailer_id', retailer.id)
+    if (error) setMessage(error.message)
+    else { setMessage(product.is_published ? 'Listing unpublished.' : retailer.status === 'active' ? 'Listing published to your storefront.' : 'Saved. The listing will appear after business activation.'); await loadData(true) }
+  }
+
+  async function addStore(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase || !retailer) return
+    setStoreBusy(true); setMessage('')
+    try {
+      const { error } = await supabase.from('stores').insert({
+        retailer_id: retailer.id, name: storeName.trim(), address_line: storeAddress.trim() || null,
+        city: storeCity.trim(), country_code: 'TZ', currency_code: 'TZS', status: 'draft',
+      })
+      if (error) throw error
+      setStoreName(''); setStoreAddress('')
+      setMessage('Location added as a draft. Confirm its details before activation.')
+      await loadData(true)
+    } catch (error) { setMessage(errorMessage(error)) }
+    finally { setStoreBusy(false) }
+  }
+
+  async function updateOrder(order: OrderWithRelations, nextStatus: string) {
+    if (!supabase) return
+    setMessage('')
+    const { error } = await supabase.rpc('transition_merchant_order', {
+      p_order_id: order.id, p_next_status: nextStatus, p_note: null,
+    })
+    if (error) setMessage(error.message)
+    else { setMessage('Order ' + order.order_code + ' updated.'); await loadData(true) }
+  }
+
+  async function assignDriver(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase || !deliveryAssignOrder) return
+    const { error } = await supabase.rpc('assign_merchant_delivery_driver', {
+      p_order_id: deliveryAssignOrder,
+      p_driver_user_id: driverUserId,
+      p_driver_name: driverName.trim(),
+      p_driver_phone: driverPhone.trim(),
+      p_vehicle_label: null,
+      p_eta_minutes: Number(driverEta) || null,
+    })
+    if (error) setMessage(error.message)
+    else { setMessage('Delivery assigned to the selected driver.'); setDeliveryAssignOrder(null); setDriverUserId(''); setDriverName(''); setDriverPhone(''); await loadData(true) }
+  }
+
+  async function addRecipe(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase || !retailer || !session) return
+    setRecipeBusy(true)
+    try {
+      const { error } = await supabase.from('recipes').insert({
+        retailer_id: retailer.id,
+        created_by: session.user.id,
+        title: recipeName.trim(),
+        description: recipeDescription.trim() || null,
+        meal_type: recipeType,
+        status: 'draft',
+      })
+      if (error) throw error
+      setRecipeName(''); setRecipeDescription('')
+      setMessage('Menu item or recipe saved as a draft.')
+      await loadRecipes()
+    } catch (error) { setMessage(errorMessage(error)) }
+    finally { setRecipeBusy(false) }
+  }
+
+  async function loadRecipes() {
+    if (!supabase || !retailer) return
+    const { data, error } = await supabase.from('recipes').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false })
+    if (!error) setRecipes(data ?? [])
+    else setMessage(error.message)
+  }
+
+  useEffect(() => { if (tab === 'recipes') void loadRecipes() }, [tab, retailer?.id])
+
+  async function requestIntegration(provider: string) {
+    if (!supabase || !retailer) return
+    const { error } = await supabase.from('retailer_integrations').insert({
+      retailer_id: retailer.id,
+      provider,
+      status: 'not_connected',
+      configuration: { request_source: 'merchant_portal', connection_requested: true } as Json,
+    })
+    if (error) setMessage(error.message)
+    else { setMessage('Connection request recorded. Credentials will be exchanged through a secure server-side setup, never in this browser form.'); await loadData(true) }
+  }
+
+  async function startLocationTracking(job: DeliveryRow) {
+    if (!supabase || !navigator.geolocation) { setMessage('This device does not provide browser location services.'); return }
+    if (locationWatch.current !== null) navigator.geolocation.clearWatch(locationWatch.current)
+    locationWatch.current = navigator.geolocation.watchPosition(async position => {
+      if (!supabase) return
+      const { error } = await supabase.rpc('record_merchant_delivery_location', {
+        p_delivery_job_id: job.id,
+        p_latitude: position.coords.latitude,
+        p_longitude: position.coords.longitude,
+        p_accuracy_meters: position.coords.accuracy,
+        p_heading_degrees: position.coords.heading,
+        p_speed_meters_per_second: position.coords.speed,
+      })
+      if (error) setMessage(error.message)
+    }, error => setMessage(error.message), { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 })
+    setTracking(true)
+    setMessage('Location sharing started while this page is open. You can stop it at any time.')
+  }
+
+  function stopLocationTracking() {
+    if (locationWatch.current !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatch.current)
+    locationWatch.current = null
+    setTracking(false)
+    setMessage('Location sharing stopped.')
+  }
+
+  async function driverProgress(job: DeliveryRow, next: string) {
+    if (!supabase) return
+    const { error } = await supabase.rpc('transition_driver_delivery_job', {
+      p_delivery_job_id: job.id, p_next_status: next, p_note: null,
+    })
+    if (error) setMessage(error.message)
+    else { setMessage('Delivery status updated.'); await loadDriverJobs() }
+  }
+
+  const [driverJobs, setDriverJobs] = useState<DeliveryRow[]>([])
+  const [driverOrders, setDriverOrders] = useState<OrderRow[]>([])
+  const loadDriverJobs = useCallback(async () => {
+    if (!supabase || !session) return
+    const { data: jobs, error } = await supabase.from('delivery_jobs').select('*').eq('assigned_driver_user_id', session.user.id).order('created_at', { ascending: false })
+    if (error) { setMessage(error.message); return }
+    setDriverJobs(jobs ?? [])
+    const orderIds = (jobs ?? []).map(job => job.order_id)
+    if (orderIds.length) {
+      const { data: orderRows } = await supabase.from('merchant_orders').select('*').in('id', orderIds)
+      setDriverOrders(orderRows ?? [])
+    } else setDriverOrders([])
+  }, [session?.user.id])
+
+  useEffect(() => { if (tab === 'driver') void loadDriverJobs() }, [tab, loadDriverJobs])
+
+  async function confirmReceived(orderId: string) {
+    if (!supabase) return
+    const { error } = await supabase.rpc('confirm_shopper_delivery_received', { p_order_id: orderId })
+    if (error) setMessage(error.message)
+    else { setMessage('Receipt confirmed. Thank you.'); await loadData(true) }
+  }
+
+  const selectedProductCount = products.length
+  const activeIntegrationCount = integrations.filter(item => item.status === 'connected' || item.status === 'active').length
+  const currency = currentStore?.currency_code ?? 'TZS'
+
+  if (!isSupabaseConfigured) return <div className="merchant-auth-shell"><EmptyState icon={ShieldCheck} title="Business workspace is not connected" detail="The Solo Basket database configuration is missing. Add the project's public Supabase URL and publishable key to the deployment environment."/><button onClick={onExit}>Return to shopping</button></div>
+  if (authLoading) return <div className="merchant-auth-shell"><div className="merchant-loader"/><p>Connecting your business workspace…</p></div>
+  if (!session) return <div className="merchant-auth-shell">
+    <div className="merchant-auth-card">
+      <button className="merchant-back-link" onClick={onExit}><ArrowLeft size={15}/> Back to Solo Basket</button>
+      <div className="merchant-brand-mark"><Store size={23}/></div>
+      <span className="merchant-eyebrow">SOLO BASKET FOR BUSINESS</span>
+      <h1>{authMode === 'signin' ? 'Your business, connected.' : 'Create your business access.'}</h1>
+      <p>Connect your shop, restaurant or store to one shared commerce network. Use the same Solo Basket account as your shopper profile.</p>
+      <form onSubmit={signIn} className="merchant-form">
+        <label>Email address<input type="email" value={email} onChange={event => setEmail(event.target.value)} required autoComplete="email" placeholder="you@business.com"/></label>
+        <label>Password<input type="password" value={password} onChange={event => setPassword(event.target.value)} required autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} minLength={8} placeholder="At least 8 characters"/></label>
+        {authMessage && <p className="merchant-form-message">{authMessage}</p>}
+        <button className="merchant-primary" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'signin' ? 'Sign in to business' : 'Create account'} <ArrowRight size={16}/></button>
+      </form>
+      <button className="merchant-auth-switch" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthMessage('') }}>
+        {authMode === 'signin' ? 'New to Solo Basket? Create an account' : 'Already have an account? Sign in'}
+      </button>
+      <small>Merchant workspaces are verified before their products become visible to shoppers.</small>
+    </div>
+  </div>
+
+  if (!retailer && tab !== 'driver') return <div className="merchant-onboarding-shell">
+    <header className="merchant-onboarding-top"><button className="merchant-back-link" onClick={onExit}><ArrowLeft size={15}/> Solo Basket</button><span>MERCHANT ONBOARDING</span><button className="merchant-logout" onClick={() => void supabase?.auth.signOut()}><LogOut size={15}/> Sign out</button></header>
+    <form className="merchant-onboarding-card" onSubmit={createBusiness}>
+      <span className="merchant-eyebrow">START SELLING ON SOLO BASKET</span>
+      <h1>Set up your business space.</h1>
+      <p>Tell us what you sell. We will configure the right workspace for your products, menus, options and orders.</p>
+      <div className="merchant-type-grid">{merchantTypes.map(type => <button type="button" key={type.value} className={businessCategory === type.value ? 'merchant-type-card selected' : 'merchant-type-card'} onClick={() => setBusinessCategory(type.value)}><type.icon size={21}/><b>{type.title}</b><small>{type.detail}</small></button>)}</div>
+      <div className="merchant-form-grid">
+        <label>Business name<input value={businessName} onChange={event => setBusinessName(event.target.value)} required placeholder="e.g. Mlimani Fresh Market"/></label>
+        <label>Business phone<input value={businessPhone} onChange={event => setBusinessPhone(event.target.value)} placeholder="+255…"/></label>
+        <label>Business email<input type="email" value={businessEmail} onChange={event => setBusinessEmail(event.target.value)} placeholder="orders@business.com"/></label>
+        <label>Primary city<input value={businessCity} onChange={event => setBusinessCity(event.target.value)} required/></label>
+        <label className="wide">Main business address<input value={businessAddress} onChange={event => setBusinessAddress(event.target.value)} placeholder="Street, building or area"/></label>
+      </div>
+      {message && <p className="merchant-form-message">{message}</p>}
+      <button className="merchant-primary" disabled={onboardingBusy}>{onboardingBusy ? 'Creating workspace…' : 'Create my business workspace'} <ArrowRight size={16}/></button>
+      <small>Your business starts in private draft mode. You can add products and locations before requesting activation.</small>
+    </form>
+  </div>
+
+  const isDriverView = tab === 'driver' || window.location.pathname === '/driver'
+  const isOwnerOrAdmin = role === 'owner' || role === 'admin'
+  const canManageCatalogue = ['owner','admin','manager','catalog_manager'].includes(role ?? '')
+  const canManageOrders = ['owner','admin','manager','order_manager','delivery_manager'].includes(role ?? '')
+  const canViewInsights = ['owner','admin','manager','analyst'].includes(role ?? '')
+  const pageTitle = isDriverView ? 'Driver workspace' : nav.find(item => item.id === tab)?.label ?? 'Overview'
+
+  function navigate(nextTab: PortalTab) {
+    setTab(nextTab)
+    const path = nextTab === 'driver' ? '/driver' : '/merchant'
+    if (window.location.pathname !== path) window.history.pushState({}, '', path)
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  if (isDriverView) return <div className="merchant-portal-shell driver-shell">
+    <header className="merchant-topbar"><button className="merchant-brand" onClick={() => navigate('overview')}><span><Store size={21}/></span><b>Solo Basket</b><small>DRIVER</small></button><div className="merchant-top-actions"><span>{session.user.email}</span><button onClick={() => void supabase?.auth.signOut()}><LogOut size={16}/> Sign out</button></div></header>
+    <main className="merchant-driver-main">
+      <div className="merchant-page-heading"><div><span className="merchant-eyebrow">DELIVERY OPERATIONS</span><h1>Driver workspace</h1><p>Your assigned deliveries and current delivery progress.</p></div><button className="merchant-secondary" onClick={() => void loadDriverJobs()}><RefreshCw size={15}/> Refresh</button></div>
+      <div className="merchant-privacy-note"><ShieldCheck size={17}/><span>Location is shared only after you start it, while this page is open. Stop sharing when your shift or delivery ends.</span></div>
+      {driverJobs.length ? driverJobs.map(job => {
+        const order = driverOrders.find(item => item.id === job.order_id)
+        const next: Record<string,string> = { assigned: 'driver_to_store', driver_to_store: 'collecting', collecting: 'out_for_delivery', out_for_delivery: 'delivered' }
+        const labels: Record<string,string> = { assigned: 'Start journey to store', driver_to_store: 'Arrived at store · Start collection', collecting: 'Collected order · Start delivery', out_for_delivery: 'Mark as delivered' }
+        return <article className="merchant-driver-card" key={job.id}>
+          <div className="merchant-driver-card-head"><div><span className="merchant-eyebrow">DELIVERY TASK</span><h2>{order?.order_code ?? shortId(job.order_id)}</h2></div><Badge tone={job.status === 'delivered' ? 'green' : 'blue'}>{job.status.replaceAll('_',' ')}</Badge></div>
+          <div className="merchant-driver-facts"><div><small>Delivery address</small><b>{String((order?.delivery_address as Record<string,unknown> | undefined)?.address_line ?? 'Address not provided')}</b></div><div><small>Customer contact</small><b>{String((order?.delivery_address as Record<string,unknown> | undefined)?.phone ?? 'Contact through retailer')}</b></div><div><small>ETA estimate</small><b>{job.eta_minutes ? job.eta_minutes + ' minutes' : 'Not provided'}</b></div></div>
+          {job.current_latitude !== null && job.current_longitude !== null && <a className="merchant-map-link" href={'https://www.openstreetmap.org/?mlat='+job.current_latitude+'&mlon='+job.current_longitude+'#map=16/'+job.current_latitude+'/'+job.current_longitude} target="_blank" rel="noreferrer"><MapPin size={15}/> Open current location on map <ExternalLink size={13}/></a>}
+          <div className="merchant-driver-actions">
+            {job.status !== 'delivered' && job.status !== 'cancelled' && <button className="merchant-secondary" onClick={() => tracking ? stopLocationTracking() : void startLocationTracking(job)}>{tracking ? 'Stop location sharing' : 'Share live location'}</button>}
+            {next[job.status] && <button className="merchant-primary" disabled={job.status === 'collecting' && order?.status !== 'ready_for_dispatch'} onClick={() => void driverProgress(job,next[job.status])}>{labels[job.status]} <ArrowRight size={15}/></button>}
+          </div>
+        </article>
+      }) : <EmptyState icon={Truck} title="No deliveries assigned yet" detail="When a connected merchant assigns a delivery to your account, it will appear here."/>}
+    </main>
+    {message && <div className="merchant-toast" role="status">{message}<button onClick={() => setMessage('')}><X size={14}/></button></div>}
+  </div>
+
+  if (!retailer) return null
+
+  return <div className="merchant-portal-shell">
+    <aside className="merchant-sidebar">
+      <button className="merchant-brand" onClick={onExit}><span><Store size={21}/></span><b>Solo Basket</b><small>FOR BUSINESS</small></button>
+      <div className="merchant-business-switch"><span className="merchant-business-avatar">{retailer.name.slice(0,1).toUpperCase()}</span><span><b>{retailer.name}</b><small>{retailer.merchant_type.replaceAll('_',' ')}</small></span><ChevronDown size={14}/></div>
+      <nav className="merchant-nav">
+        {groupedNav.map(group => <section key={group.group}><label>{group.group}</label>{group.items.filter(item => item.id !== 'intelligence' || canViewInsights).map(item => <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => navigate(item.id)}><item.icon size={18}/>{item.label}{item.id === 'orders' && pendingOrders.length > 0 && <i>{pendingOrders.length}</i>}</button>)}</section>)}
+      </nav>
+      <div className="merchant-sidebar-footer"><div><ShieldCheck size={17}/><span><b>Protected workspace</b><small>Merchant access is role-controlled</small></span></div><button onClick={onExit}><Globe2 size={16}/> Shopper experience</button><button onClick={() => void supabase?.auth.signOut()}><LogOut size={16}/> Sign out</button></div>
+    </aside>
+    <main className="merchant-main">
+      <header className="merchant-topbar"><div className="merchant-breadcrumb"><span>Business</span><b>/</b><strong>{pageTitle}</strong></div><div className="merchant-top-actions"><span className="merchant-account-chip">{session.user.email}</span><Badge tone={retailer.status === 'active' ? 'green' : 'amber'}>{retailer.status === 'active' ? 'Verified business' : 'Pending verification'}</Badge><button aria-label="Refresh workspace" onClick={() => void loadData(true)} disabled={refreshing}><RefreshCw size={16}/></button></div></header>
+      <div className="merchant-content">
+        {retailer.status !== 'active' && <div className="merchant-verification-banner"><Clock3 size={18}/><div><b>Your business workspace is in private setup mode.</b><span>You can prepare your catalogue and locations. Shoppers will not see your listings until the business is verified and activated.</span></div><Badge tone="amber">Pending review</Badge></div>}
+        <div className="merchant-page-heading"><div><span className="merchant-eyebrow">{retailer.name.toUpperCase()}</span><h1>{pageTitle}</h1><p>{tab === 'overview' ? 'One workspace for your shop, orders, products and business intelligence.' : 'Manage this part of your business on Solo Basket.'}</p></div><button className="merchant-secondary" onClick={() => void loadData(true)} disabled={refreshing}><RefreshCw size={15}/> {refreshing ? 'Refreshing…' : 'Refresh data'}</button></div>
+        {message && <div className="merchant-inline-message" role="status">{message}<button onClick={() => setMessage('')}><X size={14}/></button></div>}
+        {dataLoading && !stores.length && !products.length && !orders.length ? <div className="merchant-loading"><div className="merchant-loader"/>Loading your business data…</div> : null}
+
+        {tab === 'overview' && <div className="merchant-view">
+          <div className="merchant-stat-grid">
+            <div><span><ShoppingBag size={18}/></span><small>Total orders</small><b>{orders.length}</b><em>{pendingOrders.length} need attention</em></div>
+            <div><span><Package size={18}/></span><small>Products</small><b>{selectedProductCount}</b><em>{publishedProducts.length} published</em></div>
+            <div><span><MapPin size={18}/></span><small>Locations</small><b>{stores.length}</b><em>{stores.filter(item => item.status === 'active').length} active</em></div>
+            <div><span><CircleDollarSign size={18}/></span><small>Paid order value</small><b>{formatMoney(totalOrderValue,currency)}</b><em>Recorded paid orders only</em></div>
+          </div>
+          <div className="merchant-two-col">
+            <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Order activity</h2><p>Recent orders recorded for this business</p></div><button onClick={() => navigate('orders')}>View orders <ArrowRight size={14}/></button></div>
+              {orders.slice(0,5).length ? <div className="merchant-table-wrap"><table><thead><tr><th>Order</th><th>Placed</th><th>Status</th><th>Total</th></tr></thead><tbody>{orders.slice(0,5).map(order => <tr key={order.id}><td><b>{order.order_code}</b></td><td>{new Date(order.created_at).toLocaleDateString()}</td><td><Badge tone={order.status === 'delivered' ? 'green' : order.status === 'rejected' || order.status === 'cancelled' ? 'red' : 'blue'}>{order.status.replaceAll('_',' ')}</Badge></td><td>{formatMoney(order.total_amount ?? order.subtotal,order.currency_code)}</td></tr>)}</tbody></table></div> : <EmptyState icon={ShoppingBag} title="No orders yet" detail="Orders from shoppers will appear here after your business is connected and published."/>}
+            </section>
+            <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Business readiness</h2><p>What is configured in your workspace</p></div></div>
+              <div className="merchant-readiness">{[
+                ['Business profile',true],['Primary location',stores.length>0],['Product catalogue',products.length>0],['Published storefront',retailer.status==='active' && publishedProducts.length>0],['Partner connection',activeIntegrationCount>0],
+              ].map(([label,done])=><div key={String(label)}><span className={done?'done':''}>{done?<Check size={14}/>:<Clock3 size={14}/>}</span><b>{label}</b><small>{done?'Ready':'Not complete'}</small></div>)}</div>
+            </section>
+          </div>
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Quick actions</h2><p>Continue setting up the parts of your business that matter most</p></div></div><div className="merchant-quick-actions">
+            <button onClick={() => navigate('catalogue')}><Plus size={19}/><b>Add products</b><small>Create or import a catalogue</small></button>
+            <button onClick={() => navigate('stores')}><MapPin size={19}/><b>Add a location</b><small>Register another branch</small></button>
+            <button onClick={() => navigate('integrations')}><Link2 size={19}/><b>Connect systems</b><small>POS, inventory or API</small></button>
+            <button onClick={() => navigate('intelligence')}><BarChart3 size={19}/><b>View intelligence</b><small>Understand demand signals</small></button>
+          </div></section>
+        </div>}
+
+        {tab === 'orders' && <div className="merchant-view"><div className="merchant-toolbar"><div><b>{orders.length} orders</b><span>Orders are visible only to your authorised business team.</span></div><select value={selectedStoreId} onChange={event => setSelectedStoreId(event.target.value)}><option value="">All locations</option>{stores.map(store => <option key={store.id} value={store.id}>{store.name}</option>)}</select></div>
+          <section className="merchant-panel">{orders.filter(order => !selectedStoreId || order.store_id === selectedStoreId).length ? <div className="merchant-order-list">{orders.filter(order => !selectedStoreId || order.store_id === selectedStoreId).map(order => <article className="merchant-order-card" key={order.id}>
+            <div className="merchant-order-heading"><div><span className="merchant-eyebrow">{order.fulfillment_type.toUpperCase()} · {new Date(order.created_at).toLocaleString()}</span><h2>{order.order_code}</h2></div><div><Badge tone={order.payment_status === 'paid' ? 'green' : order.payment_status === 'failed' ? 'red' : 'amber'}>{order.payment_status.replaceAll('_',' ')}</Badge><Badge tone="blue">{order.status.replaceAll('_',' ')}</Badge></div></div>
+            <div className="merchant-order-lines">{order.items.map(item => <div key={item.id}><span>{item.quantity} × {item.product_name_snapshot}</span><b>{formatMoney(item.line_total,order.currency_code)}</b></div>)}</div>
+            <div className="merchant-order-footer"><div><small>{stores.find(store => store.id === order.store_id)?.name ?? 'Store'}</small><b>{formatMoney(order.total_amount ?? order.subtotal,order.currency_code)}</b></div>
+              <div className="merchant-order-actions">
+                {order.status === 'submitted' && <><button className="merchant-secondary danger" onClick={() => void updateOrder(order,'rejected')}>Decline</button><button className="merchant-primary" disabled={order.payment_status !== 'paid'} onClick={() => void updateOrder(order,'accepted')}>Accept order <ArrowRight size={14}/></button></>}
+                {order.status === 'accepted' && <button className="merchant-primary" onClick={() => void updateOrder(order,'preparing')}>Start preparing</button>}
+                {order.status === 'preparing' && <button className="merchant-primary" onClick={() => void updateOrder(order,'ready_for_dispatch')}>Mark ready</button>}
+                {order.status === 'ready_for_dispatch' && order.fulfillment_type === 'delivery' && <button className="merchant-secondary" onClick={() => { setDeliveryAssignOrder(order.id); setTab('delivery') }}>Assign driver</button>}
+                {order.status === 'ready_for_dispatch' && order.fulfillment_type === 'pickup' && <button className="merchant-primary" onClick={() => void updateOrder(order,'delivered')}>Complete pickup</button>}
+                {order.status === 'out_for_delivery' && <Badge tone="blue">Driver en route</Badge>}
+                {order.status === 'delivered' && <Badge tone="green">{order.shopper_confirmed_at ? 'Receipt confirmed' : 'Delivered'}</Badge>}
+              </div>
+            </div>
+          </article>)}</div> : <EmptyState icon={ShoppingBag} title="No orders in this view" detail="When a shopper submits a paid order, it will appear here with the basket, payment state and processing actions."/>}</section>
+        </div>}
+
+        {tab === 'storefront' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Public storefront</h2><p>Your own business presence inside the Solo Basket marketplace</p></div><Badge tone={retailer.status === 'active' ? 'green' : 'amber'}>{retailer.status === 'active' ? 'Eligible for publishing' : 'Private draft'}</Badge></div>
+          <div className="merchant-storefront-preview"><div className="merchant-storefront-cover">{retailer.cover_image_url ? <img src={retailer.cover_image_url} alt="Business cover"/> : <Store size={35}/>}</div><span className="merchant-storefront-logo">{retailer.logo_url ? <img src={retailer.logo_url} alt="Business logo"/> : retailer.name.slice(0,1)}</span><h2>{retailer.name}</h2><p>{retailer.description || 'Add a description to tell shoppers what makes your business useful.'}</p><small>{retailer.merchant_type.replaceAll('_',' ')} · {stores.length} locations · {publishedProducts.length} published listings</small></div>
+        </section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Storefront guidelines</h2><p>What shoppers will see after publication</p></div></div><div className="merchant-guidelines"><div><Check size={16}/><span><b>Product-led discovery</b><small>Products, menus and categories are searchable.</small></span></div><div><Check size={16}/><span><b>Business identity</b><small>Clear name, contact details and business category.</small></span></div><div><Check size={16}/><span><b>Honest availability</b><small>Only publish current prices and supported stock information.</small></span></div><div><ShieldCheck size={16}/><span><b>Verified seller access</b><small>Public visibility follows business activation.</small></span></div></div></section></div>
+        </div>}
+
+        {tab === 'catalogue' && <div className="merchant-view"><div className="merchant-two-col catalogue-setup"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a product or listing</h2><p>Products, groceries, fashion items and prepared meals share one listing system.</p></div></div>
+          {!currentStore ? <EmptyState icon={MapPin} title="Add a business location first" detail="Each price needs to belong to a location. Add your first location before creating priced listings."/> : <form className="merchant-form" onSubmit={addProduct}>
+            <label>Product or menu item name<input value={productName} onChange={event => setProductName(event.target.value)} required placeholder="e.g. Fresh tomatoes / Chicken biryani"/></label>
+            <div className="merchant-form-grid"><label>SKU / internal code<input value={productSku} onChange={event => setProductSku(event.target.value)} required placeholder="TOM-001"/></label><label>Price (TZS)<input type="number" value={productPrice} onChange={event => setProductPrice(event.target.value)} min="0" step="1" required placeholder="3500"/></label><label>Pack quantity<input type="number" value={productPack} onChange={event => setProductPack(event.target.value)} min="0.001" step="0.001"/></label><label>Unit<input value={productUnit} onChange={event => setProductUnit(event.target.value)} placeholder="each / kg / size"/></label><label>Brand<input value={productBrand} onChange={event => setProductBrand(event.target.value)} placeholder="Optional"/></label><label>Category label<input value={productCategory} onChange={event => setProductCategory(event.target.value)} placeholder="Grocery / Men's wear"/></label></div>
+            <label>Listing type<select value={productListingType} onChange={event => setProductListingType(event.target.value)}><option value="product">General product</option><option value="grocery">Grocery</option><option value="prepared_meal">Ready-made meal</option><option value="fashion_item">Fashion item</option><option value="digital_item">Digital item</option><option value="service">Service</option><option value="other">Other</option></select></label>
+            <label>Image URL (optional)<input type="url" value={productImage} onChange={event => setProductImage(event.target.value)} placeholder="https://…"/></label>
+            <button className="merchant-primary" disabled={productBusy}>{productBusy ? 'Saving product…' : 'Save as draft'} <Plus size={15}/></button>
+          </form>}
+        </section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Bulk catalogue upload</h2><p>Bring your first product list into your workspace.</p></div></div>{currentStore ? <CsvImport retailerId={retailer.id} storeId={currentStore.id} onImported={() => void loadData(true)}/> : <p className="merchant-muted">Add a location to enable CSV import.</p>}</section></div>
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Products and listings</h2><p>{products.length} listings across your business</p></div><select value={selectedStoreId} onChange={event => setSelectedStoreId(event.target.value)}><option value="">All locations</option>{stores.map(store => <option key={store.id} value={store.id}>{store.name}</option>)}</select></div>
+            {products.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Listing</th><th>SKU</th><th>Type</th><th>Price</th><th>Visibility</th><th></th></tr></thead><tbody>{products.map(product => <tr key={product.id}><td><div className="merchant-product-cell"><span>{product.catalog?.name?.slice(0,1) ?? 'P'}</span><div><b>{product.display_name || product.catalog?.name || 'Unnamed listing'}</b><small>{product.catalog?.brand || product.attributes && typeof product.attributes === 'object' && 'category_label' in product.attributes ? String((product.attributes as Record<string,unknown>).category_label ?? '') : ''}</small></div></div></td><td>{product.retailer_sku}</td><td>{product.listing_type.replaceAll('_',' ')}</td><td>{formatMoney(product.currentPrice,currency)}</td><td><Badge tone={product.is_published && retailer.status === 'active' ? 'green' : 'amber'}>{product.is_published ? retailer.status === 'active' ? 'Published' : 'Waiting for activation' : 'Draft'}</Badge></td><td><button className="merchant-small-action" disabled={!canManageCatalogue || retailer.status !== 'active'} onClick={() => void publishProduct(product)}>{product.is_published ? 'Unpublish' : 'Publish'}</button></td></tr>)}</tbody></table></div> : <EmptyState icon={Package} title="Your catalogue is empty" detail="Add products one at a time or import a CSV to begin building your shop."/>}
+          </section>
+        </div>}
+
+        {tab === 'stores' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a location</h2><p>Branches, restaurant locations or dispatch points</p></div></div><form className="merchant-form" onSubmit={addStore}><label>Location name<input value={storeName} onChange={event => setStoreName(event.target.value)} required placeholder="e.g. Mlimani City branch"/></label><label>Address<input value={storeAddress} onChange={event => setStoreAddress(event.target.value)} placeholder="Street, building, area"/></label><label>City<input value={storeCity} onChange={event => setStoreCity(event.target.value)} required/></label><button className="merchant-primary" disabled={storeBusy}>{storeBusy ? 'Saving…' : 'Add location'} <Plus size={15}/></button></form></section>
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your business locations</h2><p>Each location has its own prices and operating status.</p></div></div>{stores.length ? stores.map(store => <div className="merchant-location-row" key={store.id}><span><MapPin size={19}/></span><div><b>{store.name}</b><small>{store.address_line || store.city || 'Address not yet provided'} · {store.city}</small></div><Badge tone={store.status === 'active' ? 'green' : 'amber'}>{store.status}</Badge></div>) : <EmptyState icon={MapPin} title="No locations yet" detail="Add the location where your goods or meals are prepared and dispatched."/>}</section></div></div>}
+
+        {tab === 'recipes' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a menu item or recipe</h2><p>Restaurants can list ready-made meals; recipe publishers can share cooking instructions and ingredient lists.</p></div></div><form className="merchant-form" onSubmit={addRecipe}><label>Name<input value={recipeName} onChange={event => setRecipeName(event.target.value)} required placeholder="e.g. Coconut chicken pilau"/></label><label>Description<textarea value={recipeDescription} onChange={event => setRecipeDescription(event.target.value)} rows={3} placeholder="Describe the meal or recipe"/></label><label>Meal type<select value={recipeType} onChange={event => setRecipeType(event.target.value)}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="main">Main meal</option><option value="other">Other</option></select></label><button className="merchant-primary" disabled={recipeBusy}>{recipeBusy ? 'Saving…' : 'Save menu item / recipe'} <Plus size={15}/></button></form></section>
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your menus and recipes</h2><p>Drafts stay private until you complete their details and publish them.</p></div></div>{recipes.length ? recipes.map(recipe => <div className="merchant-location-row" key={recipe.id}><span><Utensils size={18}/></span><div><b>{recipe.title}</b><small>{recipe.meal_type} · {recipe.description || 'No description yet'}</small></div><Badge tone={recipe.status === 'published' ? 'green' : 'amber'}>{recipe.status}</Badge></div>) : <EmptyState icon={Utensils} title="No menus or recipes yet" detail="Start by creating a ready-made meal or a recipe you want shoppers to discover."/>}</section></div></div>}
+
+        {tab === 'delivery' && <div className="merchant-view">
+          <div className="merchant-stat-grid"><div><span><Truck size={18}/></span><small>Open deliveries</small><b>{openDeliveries.length}</b><em>Not yet completed</em></div><div><span><Users size={18}/></span><small>Active drivers</small><b>{drivers.length}</b><em>Team accounts with driver role</em></div><div><span><MapPin size={18}/></span><small>Live locations</small><b>{orders.filter(item => item.delivery?.location_updated_at && Date.now() - new Date(item.delivery.location_updated_at).getTime() < 120000).length}</b><em>Updated in the last 2 minutes</em></div><div><span><Check size={18}/></span><small>Delivered</small><b>{orders.filter(item => item.delivery?.status === 'delivered').length}</b><em>Recorded delivery completions</em></div></div>
+          {deliveryAssignOrder && <section className="merchant-panel merchant-assignment-panel"><div className="merchant-panel-head"><div><h2>Assign a driver</h2><p>Driver must have an active account and the driver role in this business team.</p></div><button onClick={() => setDeliveryAssignOrder(null)}><X size={16}/></button></div><form className="merchant-form" onSubmit={assignDriver}><label>Driver account<select value={driverUserId} onChange={event => {setDriverUserId(event.target.value); const match = drivers.find(item => item.user_id === event.target.value); setDriverName(match ? 'Delivery driver' : '')}} required><option value="">Select a driver</option>{drivers.map(driver => <option key={driver.id} value={driver.user_id}>{shortId(driver.user_id)}</option>)}</select></label><div className="merchant-form-grid"><label>Driver name<input value={driverName} onChange={event => setDriverName(event.target.value)} required/></label><label>Driver phone<input value={driverPhone} onChange={event => setDriverPhone(event.target.value)} required/></label><label>Estimated minutes<input type="number" min="1" max="1440" value={driverEta} onChange={event => setDriverEta(event.target.value)}/></label></div><button className="merchant-primary" disabled={!drivers.length}>Assign delivery <Truck size={15}/></button></form>{!drivers.length && <p className="merchant-muted">No driver accounts have been added yet. Add team members with the driver role after inviting their accounts.</p>}</section>}
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Delivery operations</h2><p>Assignments, progress and verified live location updates.</p></div></div>{orders.filter(item => item.delivery).length ? <div className="merchant-order-list">{orders.filter(item => item.delivery).map(order => <article className="merchant-order-card" key={order.id}><div className="merchant-order-heading"><div><span className="merchant-eyebrow">{order.order_code}</span><h2>{order.delivery?.assigned_driver_name || 'Awaiting driver assignment'}</h2></div><Badge tone={order.delivery?.status === 'delivered' ? 'green' : 'blue'}>{order.delivery?.status.replaceAll('_',' ')}</Badge></div><div className="merchant-driver-facts"><div><small>Driver contact</small><b>{order.delivery?.assigned_driver_phone || 'Not assigned'}</b></div><div><small>Last location update</small><b>{order.delivery?.location_updated_at ? new Date(order.delivery.location_updated_at).toLocaleTimeString() : 'No GPS update'}</b></div><div><small>ETA</small><b>{order.delivery?.eta_minutes ? order.delivery.eta_minutes + ' min' : 'Not set'}</b></div></div><div className="merchant-order-actions">{order.delivery?.current_latitude !== null && order.delivery?.current_longitude !== null && order.delivery?.current_latitude !== undefined && <a className="merchant-secondary" href={'https://www.openstreetmap.org/?mlat='+order.delivery.current_latitude+'&mlon='+order.delivery.current_longitude+'#map=16/'+order.delivery.current_latitude+'/'+order.delivery.current_longitude} target="_blank" rel="noreferrer"><MapPin size={14}/> View GPS location</a>}{order.status === 'ready_for_dispatch' && !order.delivery?.assigned_driver_user_id && <button className="merchant-primary" onClick={() => setDeliveryAssignOrder(order.id)}>Assign driver</button>}</div></article>)}</div> : <EmptyState icon={Truck} title="No delivery jobs yet" detail="Delivery jobs are created with delivery orders and appear here for assignment."/>}</section>
+        </div>}
+
+        {tab === 'integrations' && <div className="merchant-view"><div className="merchant-panel"><div className="merchant-panel-head"><div><h2>Connect your business systems</h2><p>One merchant connection layer for catalogues, prices, stock, orders and delivery events.</p></div><Badge tone={activeIntegrationCount ? 'green' : 'amber'}>{activeIntegrationCount} active</Badge></div><div className="merchant-integration-grid">
+          {[['CSV catalogue','csv','Import product and price data from a spreadsheet.',FileSpreadsheet],['POS / inventory system','pos','Connect your point-of-sale or stock management system.',Boxes],['Custom API connection','custom_api','Secure server-to-server product, stock and order exchange.',Link2],['Order management','order_api','Send and receive order status updates.',Activity],['Payment settlement','payment','Connect an approved settlement destination.',Wallet]].map(([title,provider,description,Icon]) => {
+            const existing = integrations.find(item => item.provider === provider)
+            const DisplayIcon = Icon as typeof Link2
+            return <article key={String(provider)}><span><DisplayIcon size={21}/></span><div><b>{String(title)}</b><small>{String(description)}</small><Badge tone={existing?.status === 'connected' || existing?.status === 'active' ? 'green' : 'neutral'}>{existing?.status ?? 'Not connected'}</Badge></div><button disabled={Boolean(existing) || !canManageCatalogue} onClick={() => void requestIntegration(String(provider))}>{existing ? 'Requested' : 'Request connection'}</button></article>
+          })}</div><p className="merchant-security-note"><ShieldCheck size={16}/> API keys, payment credentials and webhook secrets are never collected in this browser screen. They will be stored and exchanged through secure server-side integration setup.</p></div></div>}
+
+        {tab === 'intelligence' && <div className="merchant-view"><div className="merchant-stat-grid"><div><span><Activity size={18}/></span><small>Consent-based events</small><b>{intelligence.reduce((sum,item) => sum + item.event_count,0)}</b><em>Recorded over the last 30 days</em></div><div><span><Users size={18}/></span><small>Unique sessions</small><b>{intelligence.reduce((sum,item) => sum + item.unique_sessions,0)}</b><em>Summed by event and day; not deduplicated across days</em></div><div><span><Package size={18}/></span><small>Products engaged</small><b>{new Set(intelligence.map(item => item.unique_products)).size ? Math.max(...intelligence.map(item => item.unique_products)) : 0}</b><em>Maximum daily distinct products in a grouped event</em></div><div><span><CircleDollarSign size={18}/></span><small>Paid order value</small><b>{formatMoney(totalOrderValue,currency)}</b><em>From recorded paid merchant orders</em></div></div><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Shopper demand signals</h2><p>Aggregated events that have been recorded with the required consent.</p></div><Badge tone="blue">Last 30 days</Badge></div>{intelligence.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Date</th><th>Event</th><th>Events</th><th>Unique sessions</th><th>Distinct products</th></tr></thead><tbody>{intelligence.map((item,index) => <tr key={item.event_day + item.event_name + index}><td>{item.event_day}</td><td>{item.event_name.replaceAll('_',' ')}</td><td>{item.event_count}</td><td>{item.unique_sessions}</td><td>{item.unique_products}</td></tr>)}</tbody></table></div> : <EmptyState icon={BarChart3} title="Waiting for real shopper activity" detail="There are no consented shopper events available for this business yet. We will not fill this page with sample analytics or invented customer behaviour."/>}</section><p className="merchant-muted">These metrics describe recorded events, not guaranteed purchases or customer intent. Purchase conversion will only be reported when verified order and payment records are connected.</p></div>}
+
+        {tab === 'team' && <div className="merchant-view"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Business team</h2><p>Current members and the permissions assigned to their accounts.</p></div><Badge>{members.length} members</Badge></div>{members.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Account</th><th>Role</th><th>Access</th><th>Status</th></tr></thead><tbody>{members.map(member => <tr key={member.id}><td><b>{member.user_id === session.user.id ? 'You' : shortId(member.user_id)}</b></td><td>{member.role.replaceAll('_',' ')}</td><td>{member.role === 'owner' || member.role === 'admin' ? 'Business administration' : member.role === 'driver' ? 'Assigned delivery tasks' : member.role === 'analyst' ? 'Aggregated intelligence' : member.role === 'catalog_manager' ? 'Products and prices' : 'Assigned workspace permissions'}</td><td><Badge tone={member.status === 'active' ? 'green' : 'amber'}>{member.status}</Badge></td></tr>)}</tbody></table></div> : <EmptyState icon={Users} title="No team members yet" detail="You are the first business account. Team invitations will be enabled through verified email invitations."/>}<p className="merchant-security-note"><ShieldCheck size={16}/> Team membership and data access are enforced by database policies, not just by hiding buttons.</p></section></div>}
+
+        {tab === 'billing' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Merchant subscription</h2><p>Recurring access to the Solo Basket business platform.</p></div><Badge tone={subscription?.status === 'active' ? 'green' : 'amber'}>{subscription?.status ?? 'Not activated'}</Badge></div><div className="merchant-plan-card"><span className="merchant-eyebrow">SOLO BASKET BUSINESS</span><h2>{subscription?.plan_code ?? 'Plan not selected'}</h2><p>Storefront, catalogue, order operations and the merchant tools attached to your plan.</p>{subscription?.current_period_end && <small>Current period ends {new Date(subscription.current_period_end).toLocaleDateString()}</small>}<button disabled><CreditCard size={15}/> Billing activation follows the payment-provider setup</button></div></section>
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Connected settlement</h2><p>Businesses receive proceeds through an approved provider destination.</p></div></div><div className="merchant-guidelines"><div><ShieldCheck size={16}/><span><b>Verified business identity</b><small>Settlement accounts require provider verification.</small></span></div><div><CreditCard size={16}/><span><b>One checkout experience</b><small>Shoppers choose card or supported mobile money in one payment flow.</small></span></div><div><Wallet size={16}/><span><b>Merchant settlements</b><small>Funds are routed according to the connected provider's settlement rules.</small></span></div></div></section></div></div>}
+
+        {tab === 'settings' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Business details</h2><p>Core account identity and verification status</p></div></div><div className="merchant-settings-list"><div><small>Legal / trading name</small><b>{retailer.legal_name || retailer.name}</b></div><div><small>Business category</small><b>{retailer.merchant_type.replaceAll('_',' ')}</b></div><div><small>Country</small><b>{retailer.country_code}</b></div><div><small>Business status</small><Badge tone={retailer.status === 'active' ? 'green' : 'amber'}>{retailer.status}</Badge></div><div><small>Public contact</small><b>{retailer.public_email || retailer.public_phone || 'Not supplied'}</b></div><div><small>Workspace role</small><b>{role?.replaceAll('_',' ')}</b></div></div></section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Platform access</h2><p>Your merchant and shopper experiences share one account.</p></div></div><div className="merchant-guidelines"><div><Globe2 size={16}/><span><b>Shopper marketplace</b><small>Public storefronts appear after business verification.</small></span></div><div><ShieldCheck size={16}/><span><b>Tenant security</b><small>Every merchant team is restricted to its own records.</small></span></div><div><Activity size={16}/><span><b>Audit and event history</b><small>Important order transitions are recorded as events.</small></span></div></div></section></div></div>}
+      </div>
+    </main>
+    {message && <div className="merchant-toast" role="status">{message}<button onClick={() => setMessage('')} aria-label="Dismiss"><X size={14}/></button></div>}
+  </div>
+}
