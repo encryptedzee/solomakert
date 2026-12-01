@@ -134,12 +134,12 @@ export default function ShopperPages(props: Props) {
   const [settingsMessage, setSettingsMessage] = useState('')
   const [settingsBusy, setSettingsBusy] = useState(false)
 
-  const allMeals = useMemo(() => plans.flatMap(plan => plan.planned_meals.map(meal => ({ ...meal, planTitle: plan.title, planId: plan.id }))).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [plans])
   const savedProducts = products.filter(product => saved.includes(product.id))
   const basketProducts = products.filter(product => (basket[product.id] ?? 0) > 0)
   const remaining = budgetTarget - subtotal
   const progress = budgetTarget > 0 ? Math.min(100, subtotal / budgetTarget * 100) : 0
   const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? null
+  const allMeals = useMemo(() => (activePlan?.planned_meals ?? []).map(meal => ({ ...meal, planTitle: activePlan?.title ?? '', planId: activePlan?.id ?? '' })).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [activePlan])
   const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0]
 
   async function addMealToPlan() {
@@ -271,7 +271,7 @@ export default function ShopperPages(props: Props) {
       <PageHeading eyebrow="YOUR HOUSEHOLD" title="Your account and household" description="Keep your household details and shopping preferences up to date."/>
       <div className="workspace-account-grid">
         <article className="workspace-account-card workspace-account-main"><div className="workspace-profile-avatar"><CircleUserRound size={30}/></div><span className="workspace-kicker">SIGNED {signedIn?'IN':'OUT'}</span><h2>{household?.display_name || (signedIn ? 'Your Solo Basket account' : 'Shop as a guest')}</h2><p>{signedIn ? email : 'You can browse and build a basket without an account. Sign in to save household information and meal plans across devices.'}</p>{signedIn?<><div className="workspace-info-row"><span>Household size</span><b>{household?.household_size ?? 'Not set'} {household?.household_size===1?'person':'people'}</b></div><div className="workspace-info-row"><span>Location</span><b>{[household?.city,household?.region].filter(Boolean).join(', ') || 'Not set'}</b></div><button className="workspace-primary-button" onClick={props.onEditHousehold}>Edit household details <ArrowRight size={15}/></button><button className="workspace-danger-button" onClick={props.onSignOut}><LogOut size={15}/> Sign out</button></>:<button className="workspace-primary-button" onClick={props.onSignIn}>Sign in or create account <ArrowRight size={15}/></button>}</article>
-        <article className="workspace-account-card"><span className="workspace-kicker">SHOPPING PREFERENCES</span><h2>Your household profile</h2><div className="workspace-info-row"><span>Weekly budget</span><b>{preferences?.budget_target ? money(preferences.budget_target) : 'Not set'}</b></div><div className="workspace-info-row"><span>Food preferences</span><b>{preferences?.dietary_preferences?.length ? preferences.dietary_preferences.join(', ') : 'Not set'}</b></div><p>Household preferences can guide planning and basket review. Product filters will only use dietary tags when retailer data provides them.</p><button className="workspace-light-button" onClick={props.onEditHousehold}>Manage preferences</button></article>
+        <article className="workspace-account-card"><span className="workspace-kicker">SHOPPING PREFERENCES</span><h2>Your household profile</h2><div className="workspace-info-row"><span>Weekly budget</span><b>{preferences?.budget_target ? money(preferences.budget_target) : 'Not set'}</b></div><div className="workspace-info-row"><span>Food preferences</span><b>{preferences?.dietary_preferences?.length ? preferences.dietary_preferences.join(', ') : 'Not set'}</b></div><p>Household preferences can guide planning and basket review. Product filters will only use dietary tags when retailer data provides them.</p><button className="workspace-light-button" onClick={props.onEditHousehold}>Manage preferences</button><button className="workspace-light-button" onClick={() => props.onChangePage('settings')}><Settings size={15}/> More account settings</button></article>
       </div>
     </section>
   }
