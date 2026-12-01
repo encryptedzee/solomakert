@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
   Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
-  Wallet, Heart, ChevronRight, LogOut, ChefHat, Truck, MapPin, CreditCard, Building2, ShieldCheck,
+  Wallet, Heart, ChevronRight, LogOut, ChefHat, Truck, MapPin, CreditCard, ShieldCheck,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
 import { supabase } from '../lib/supabase'
