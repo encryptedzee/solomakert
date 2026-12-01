@@ -274,7 +274,11 @@ const selectedProductOptionIds=selectedProduct
   ? (selectedProduct.optionGroups??[]).flatMap(group=>selectedProductOptionsByGroup[group.id]??[])
   : [];
 const selectedProductOptions=selectedProduct
-  ? getSelectedOptions(selectedProduct,currentBasketKey)
+  ? (selectedProduct.optionGroups??[]).flatMap(group=>
+      group.options
+        .filter(option=>(selectedProductOptionsByGroup[group.id]??[]).includes(option.id))
+        .map(option=>({id:option.id,groupName:group.name,name:option.name,priceDelta:option.priceDelta}))
+    )
   : [];
 const selectedProductOptionDelta=selectedProductOptions.reduce((sum,option)=>sum+option.priceDelta,0);
 const selectedProductOptionsValid=selectedProduct
