@@ -265,12 +265,20 @@ Deno.serve(async (req: Request) => {
       return reply(409, { code: "INVALID_SETTLEMENT_SPLIT", error: "The merchant settlement split could not be calculated safely." });
     }
 
-    const settlementSplitSnapshot = splitWeights.map(([destination, amountCents]) => ({
-      retailer_ids: retailerIds.filter(retailerId => destinationByRetailer.get(retailerId) === destination),
-      amount_cents: amountCents,
+    // Ratios are based on each merchant's gross child-order value. Provider
+    // fees and any configured platform commission are deducted before net
+    // settlement; the split is not a guarantee of gross-value payout.
+    const settlementSplitSnapshot = {
       currency_code: "TZS",
-      split_ratio: amountCents / ratioDivisor,
-    }));
+      allocation_basis: "gross_merchant_order_value",
+      provider_settlement_basis: "net_after_provider_fees",
+      platform_commission: "not_configured",
+      merchants: splitWeights.map(([destination, grossOrderAmountCents]) => ({
+        retailer_ids: retailerIds.filter(retailerId => destinationByRetailer.get(retailerId) === destination),
+        gross_order_amount_cents: grossOrderAmountCents,
+        split_ratio: grossOrderAmountCents / ratioDivisor,
+      })),
+    };
 
     const { data: intent, error: insertError } = await admin
       .from("platform_payment_intents")
