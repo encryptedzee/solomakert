@@ -2137,7 +2137,7 @@ export type Database = {
         }[]
       }
       place_merchant_checkout: {
-        Args: { p_baskets: Json }
+        Args: { p_baskets: Json; p_idempotency_key: string }
         Returns: {
           checkout_code: string
           checkout_session_id: string
