@@ -452,42 +452,69 @@ export default function ShopperPages(props: Props) {
   function addPlanIngredientsToBasket() {
     const requirements = new Map<string, { product: Product; amount: MeasuredAmount }>()
     const unmatched = new Set<string>()
+    const normaliseIngredient = (value: string) => value
+      .normalize('NFKD')
+      .replace(/[\\u0300-\\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+
     for (const meal of allMeals) {
       for (const ingredient of meal.ingredients) {
-        const wanted = ingredient.name.toLowerCase()
         if (ingredient.is_optional) continue
-        const product = products.find(item => {
-          if (ingredient.product_id && item.productId === ingredient.product_id) return true
-          const name = item.name.toLowerCase()
-          return name.includes(wanted) || wanted.includes(name) ||
-            (wanted.includes('rice') && name.includes('rice')) ||
-            (wanted.includes('tomato') && name.includes('tomato')) ||
-            (wanted.includes('spinach') && name.includes('spinach')) ||
-            (wanted.includes('banana') && name.includes('banana')) ||
-            (wanted.includes('milk') && name.includes('milk')) ||
-            (wanted.includes('egg') && name.includes('egg')) ||
-            (wanted.includes('bread') && name.includes('bread')) ||
-            (wanted.includes('oat') && name.includes('oat'))
-        })
-        if (!product) { unmatched.add(ingredient.name); continue }
+
+        // A prepared restaurant meal is not a grocery ingredient.
+        const groceryProducts = products.filter(item =>
+          item.listingType !== 'prepared_meal' &&
+          item.availability !== 'out_of_stock'
+        )
+        let product: Product | undefined
+
+        if (ingredient.product_id) {
+          product = groceryProducts.find(item => item.productId === ingredient.product_id)
+        } else {
+          // Only use an exact, unique name match. Partial matches can silently
+          // select the wrong brand, variant, or ingredient.
+          const wanted = normaliseIngredient(ingredient.name)
+          const exactMatches = groceryProducts.filter(item => normaliseIngredient(item.name) === wanted)
+          if (exactMatches.length === 1) product = exactMatches[0]
+        }
+
+        if (!product) {
+          unmatched.add(ingredient.name)
+          continue
+        }
+
         const amount = measureAmount(ingredient.quantity, ingredient.unit, product.name)
         const pack = productPackAmount(product)
-        if (!amount || !pack || amount.family !== pack.family) { unmatched.add(ingredient.name); continue }
+        if (!amount || !pack || amount.family !== pack.family) {
+          unmatched.add(ingredient.name)
+          continue
+        }
+
         const existing = requirements.get(product.id)
-        requirements.set(product.id, { product, amount: { value: (existing?.amount.value ?? 0) + amount.value, family: amount.family } })
+        requirements.set(product.id, {
+          product,
+          amount: { value: (existing?.amount.value ?? 0) + amount.value, family: amount.family },
+        })
       }
     }
+
     const packTotals = Array.from(requirements.values()).map(row => ({
       product: row.product,
       packs: packsForRequirement(row.product, row.amount),
     })).filter((row): row is { product: Product; packs: number } => row.packs !== null)
+
     if (!packTotals.length) {
-      setPlanMessage('No ingredients could be matched safely to pack sizes in the current catalogue. Review the ingredient list and catalogue units.')
+      setPlanMessage('No ingredients could be matched confidently to available grocery products and pack sizes. Review the ingredient list or connect the correct products in the merchant catalogue.')
       return
     }
+
     for (const row of packTotals) props.onQuantity(row.product.id, row.packs)
-    const unmatchedText = unmatched.size ? ` ${unmatched.size} ingredient(s) still need manual review.` : ''
-    setPlanMessage(`Consolidated ${allMeals.length} meal(s) into ${packTotals.length} product line(s), rounding up to whole packs.${unmatchedText} Review the basket quantities before shopping.`)
+    const unmatchedText = unmatched.size
+      ? ` ${unmatched.size} ingredient(s) were not matched automatically and need manual review.`
+      : ''
+    setPlanMessage(`Added ${packTotals.length} matched grocery product line(s) from ${allMeals.length} meal(s), rounding up to whole packs. Review quantities and unmatched ingredients before checkout.${unmatchedText}`)
     props.onChangePage('basket')
   }  if (page === 'shop') {
     return <section className="shopper-workspace">
