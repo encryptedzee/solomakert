@@ -263,6 +263,10 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [recipeName, setRecipeName] = useState('')
   const [recipeDescription, setRecipeDescription] = useState('')
   const [recipeType, setRecipeType] = useState('main')
+  const [recipeIngredientsText, setRecipeIngredientsText] = useState('')
+  const [recipeInstructionsText, setRecipeInstructionsText] = useState('')
+  const [recipeServings, setRecipeServings] = useState('2')
+  const [recipeImageUrl, setRecipeImageUrl] = useState('')
   const [recipeBusy, setRecipeBusy] = useState(false)
   const [recipes, setRecipes] = useState<Database['public']['Tables']['recipes']['Row'][]>([])
 
@@ -632,17 +636,46 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (!supabase || !retailer || !session) return
     setRecipeBusy(true)
     try {
-      const { error } = await supabase.from('recipes').insert({
+      const parsedIngredients = recipeIngredientsText.split('\n').map((line,index) => {
+        const [name,quantityText,unit] = line.split('|').map(value => value.trim())
+        return { name, quantity: Number(quantityText), unit, sort_order: index }
+      }).filter(item => item.name.length > 0 || Number.isFinite(item.quantity) || Boolean(item.unit))
+      const invalidIngredient = parsedIngredients.find(item => !item.name || !Number.isFinite(item.quantity) || item.quantity <= 0 || !item.unit)
+      if (invalidIngredient) throw new Error('Each ingredient line must use: ingredient name | quantity | unit.')
+      const servings = Number(recipeServings)
+      if (!Number.isInteger(servings) || servings < 1 || servings > 100) throw new Error('Enter a valid serving count.')
+      const imageUrls = recipeImageUrl.trim() ? [recipeImageUrl.trim()] : []
+      if (imageUrls.length && !/^https:\/\//i.test(imageUrls[0])) throw new Error('Recipe images must use a secure HTTPS image URL.')
+      const instructions = recipeInstructionsText.split('\n').map(line => line.trim()).filter(Boolean)
+      const { data: createdRecipe, error } = await supabase.from('recipes').insert({
         retailer_id: retailer.id,
         created_by: session.user.id,
         title: recipeName.trim(),
         description: recipeDescription.trim() || null,
         meal_type: recipeType,
+        default_servings: servings,
+        instructions: instructions as unknown as Json,
+        image_urls: imageUrls as unknown as Json,
         status: 'draft',
-      })
-      if (error) throw error
-      setRecipeName(''); setRecipeDescription('')
-      setMessage('Menu item or recipe saved as a draft.')
+      }).select('id').single()
+      if (error || !createdRecipe) throw error ?? new Error('Recipe could not be saved.')
+      if (parsedIngredients.length) {
+        const { error: ingredientError } = await supabase.from('recipe_ingredients').insert(parsedIngredients.map(item => ({
+          recipe_id: createdRecipe.id,
+          ingredient_name: item.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          sort_order: item.sort_order,
+        })))
+        if (ingredientError) {
+          setMessage('Recipe was saved as a draft, but its ingredients could not be saved: ' + ingredientError.message)
+          await loadRecipes()
+          return
+        }
+      }
+      setRecipeName(''); setRecipeDescription(''); setRecipeIngredientsText(''); setRecipeInstructionsText(''); setRecipeImageUrl('')
+      setRecipeServings('2')
+      setMessage('Recipe or menu item saved as a draft with its ingredient details.')
       await loadRecipes()
     } catch (error) { setMessage(errorMessage(error)) }
     finally { setRecipeBusy(false) }
@@ -656,6 +689,16 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   }
 
   useEffect(() => { if (tab === 'recipes') void loadRecipes() }, [tab, retailer?.id])
+  async function publishRecipe(recipe: Database['public']['Tables']['recipes']['Row']) {
+    if (!supabase || !retailer || retailer.status !== 'active') return
+    const { error } = await supabase.from('recipes').update({ status: recipe.status === 'published' ? 'draft' : 'published' }).eq('id', recipe.id).eq('retailer_id', retailer.id)
+    if (error) setMessage(error.message)
+    else {
+      setMessage(recipe.status === 'published' ? 'Recipe unpublished.' : 'Recipe published to the shopper marketplace.')
+      await loadRecipes()
+    }
+  }
+
 
   async function requestIntegration(provider: string) {
     if (!supabase || !retailer) return
@@ -896,8 +939,17 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
           </form>}
           {stores.length ? stores.map(store => <div className="merchant-location-row" key={store.id}><span><MapPin size={19}/></span><div><b>{store.name}</b><small>{store.address_line || store.city || 'Address not yet provided'} · {store.city} · {store.delivery_enabled ? 'Delivery enabled' : 'No delivery'} · {store.pickup_enabled ? 'Pickup enabled' : 'No pickup'}</small></div><Badge tone={store.status === 'active' ? 'green' : 'amber'}>{store.status}</Badge><button className="merchant-small-action" onClick={() => editStoreFulfilment(store)}>Fulfilment</button></div>) : <EmptyState icon={MapPin} title="No locations yet" detail="Add the location where your goods or meals are prepared and dispatched."/>}</section></div></div>}
 
-        {tab === 'recipes' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a menu item or recipe</h2><p>Restaurants can list ready-made meals; recipe publishers can share cooking instructions and ingredient lists.</p></div></div><form className="merchant-form" onSubmit={addRecipe}><label>Name<input value={recipeName} onChange={event => setRecipeName(event.target.value)} required placeholder="e.g. Coconut chicken pilau"/></label><label>Description<textarea value={recipeDescription} onChange={event => setRecipeDescription(event.target.value)} rows={3} placeholder="Describe the meal or recipe"/></label><label>Meal type<select value={recipeType} onChange={event => setRecipeType(event.target.value)}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="main">Main meal</option><option value="other">Other</option></select></label><button className="merchant-primary" disabled={recipeBusy}>{recipeBusy ? 'Saving…' : 'Save menu item / recipe'} <Plus size={15}/></button></form></section>
-          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your menus and recipes</h2><p>Drafts stay private until you complete their details and publish them.</p></div></div>{recipes.length ? recipes.map(recipe => <div className="merchant-location-row" key={recipe.id}><span><Utensils size={18}/></span><div><b>{recipe.title}</b><small>{recipe.meal_type} · {recipe.description || 'No description yet'}</small></div><Badge tone={recipe.status === 'published' ? 'green' : 'amber'}>{recipe.status}</Badge></div>) : <EmptyState icon={Utensils} title="No menus or recipes yet" detail="Start by creating a ready-made meal or a recipe you want shoppers to discover."/>}</section></div></div>}
+        {tab === 'recipes' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a menu item or recipe</h2><p>Restaurants can list ready-made meals; recipe publishers can share cooking instructions and ingredient lists.</p></div></div><form className="merchant-form" onSubmit={addRecipe}>
+            <label>Name<input value={recipeName} onChange={event => setRecipeName(event.target.value)} required placeholder="e.g. Coconut chicken pilau"/></label>
+            <label>Description<textarea value={recipeDescription} onChange={event => setRecipeDescription(event.target.value)} rows={2} placeholder="Describe the meal or recipe"/></label>
+            <div className="merchant-form-grid"><label>Meal type<select value={recipeType} onChange={event => setRecipeType(event.target.value)}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="main">Main meal</option><option value="other">Other</option></select></label><label>Default servings<input type="number" min="1" max="100" value={recipeServings} onChange={event => setRecipeServings(event.target.value)}/></label></div>
+            <label>Image URL (optional)<input type="url" value={recipeImageUrl} onChange={event => setRecipeImageUrl(event.target.value)} placeholder="https://…"/></label>
+            <label>Ingredients (one per line)<textarea value={recipeIngredientsText} onChange={event => setRecipeIngredientsText(event.target.value)} rows={5} placeholder={'Long grain rice | 0.5 | kg\nFresh tomatoes | 250 | g\nCooking oil | 30 | ml'}/></label>
+            <small className="merchant-field-help">Use: ingredient name | quantity | unit. These quantities are used to build the shopper’s recipe basket.</small>
+            <label>Cooking instructions (one step per line)<textarea value={recipeInstructionsText} onChange={event => setRecipeInstructionsText(event.target.value)} rows={5} placeholder={'Prepare and wash ingredients\nCook until ready\nServe while warm'}/></label>
+            <button className="merchant-primary" disabled={recipeBusy}>{recipeBusy ? 'Saving…' : 'Save recipe or menu draft'} <Plus size={15}/></button>
+          </form></section>
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your menus and recipes</h2><p>Drafts stay private until you complete their details and publish them.</p></div></div>{recipes.length ? recipes.map(recipe => <div className="merchant-location-row" key={recipe.id}><span><Utensils size={18}/></span><div><b>{recipe.title}</b><small>{recipe.meal_type} · {recipe.default_servings} servings · {recipe.description || 'No description yet'}</small></div><Badge tone={recipe.status === 'published' ? 'green' : 'amber'}>{recipe.status}</Badge><button className="merchant-small-action" disabled={retailer.status !== 'active'} onClick={() => void publishRecipe(recipe)}>{recipe.status === 'published' ? 'Unpublish' : 'Publish'}</button></div>) : <EmptyState icon={Utensils} title="No menus or recipes yet" detail="Start by creating a ready-made meal or a recipe you want shoppers to discover."/>}</section></div></div>}
 
         {tab === 'delivery' && <div className="merchant-view">
           <div className="merchant-stat-grid"><div><span><Truck size={18}/></span><small>Open deliveries</small><b>{openDeliveries.length}</b><em>Not yet completed</em></div><div><span><Users size={18}/></span><small>Active drivers</small><b>{drivers.length}</b><em>Team accounts with driver role</em></div><div><span><MapPin size={18}/></span><small>Live locations</small><b>{orders.filter(item => item.delivery?.location_updated_at && Date.now() - new Date(item.delivery.location_updated_at).getTime() < 120000).length}</b><em>Updated in the last 2 minutes</em></div><div><span><Check size={18}/></span><small>Delivered</small><b>{orders.filter(item => item.delivery?.status === 'delivered').length}</b><em>Recorded delivery completions</em></div></div>
