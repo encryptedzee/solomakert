@@ -152,6 +152,12 @@ type Props = {
       instructions: string
     }>
   }) => Promise<CheckoutResult>
+  onStartPayment: (input: {
+    checkoutSessionId: string
+    idempotencyKey: string
+    paymentMethod: 'mobile_money' | 'card'
+    phoneNumber: string
+  }) => Promise<{ paymentUrl: string }>
 }
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
@@ -194,11 +200,14 @@ export default function ShopperPages(props: Props) {
   const [checkoutAddress, setCheckoutAddress] = useState(household?.city ?? '')
   const [checkoutPhone, setCheckoutPhone] = useState('')
   const [checkoutInstructions, setCheckoutInstructions] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState<'mobile_money'|'card'|'bank_transfer'>('mobile_money')
+  const [paymentMethod, setPaymentMethod] = useState<'mobile_money'|'card'>('mobile_money')
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [checkoutReceipt, setCheckoutReceipt] = useState<CheckoutResult | null>(null)
   const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState<string>(() => crypto.randomUUID())
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false)
+  const [paymentError, setPaymentError] = useState('')
+  const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState<string>(() => crypto.randomUUID())
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [analyticsConsent, setAnalyticsConsent] = useState(props.shopperAnalyticsConsent)
@@ -376,6 +385,31 @@ export default function ShopperPages(props: Props) {
     }
   }
 
+  async function startPayment() {
+    if (!checkoutReceipt || paymentSubmitting) return
+    if (paymentMethod === 'mobile_money' && checkoutPhone.trim().length < 6) {
+      setPaymentError('Enter a mobile-money phone number to continue.')
+      return
+    }
+    setPaymentSubmitting(true)
+    setPaymentError('')
+    try {
+      const result = await props.onStartPayment({
+        checkoutSessionId: checkoutReceipt.checkout_session_id,
+        idempotencyKey: paymentIdempotencyKey,
+        paymentMethod,
+        phoneNumber: checkoutPhone.trim(),
+      })
+      if (!result.paymentUrl || !result.paymentUrl.startsWith('https://')) {
+        throw new Error('The payment provider did not return a secure hosted checkout URL.')
+      }
+      window.location.assign(result.paymentUrl)
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : 'The secure payment session could not be started. Your unpaid checkout remains saved.')
+      setPaymentSubmitting(false)
+    }
+  }
+
   if (page === 'marketplace') return <ShopperMarketplace onSelectStore={props.onSelectStore} onSell={props.onSell}/>
   if (page === 'orders') return <ShopperOrders householdId={household?.id} signedIn={signedIn} onSignIn={props.onSignIn}/>
 
@@ -527,13 +561,13 @@ export default function ShopperPages(props: Props) {
             </div>
           </section>}
           <section className="checkout-panel">
-            <header><span>{needsDeliveryAddress?'03':'02'}</span><div><h2>Payment preference</h2><p>Choose your preferred payment route. Actual payment options will be confirmed after the provider connection is configured.</p></div></header>
+            <header><span>{needsDeliveryAddress?'03':'02'}</span><div><h2>Payment method</h2><p>Choose how to complete your checkout using the payment provider.</p></div></header>
             <div className="checkout-payment-options">
               <label className={paymentMethod==='mobile_money'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='mobile_money'} onChange={()=>setPaymentMethod('mobile_money')}/><span><Wallet size={18}/><b>Mobile money</b><small>M-Pesa and supported mobile wallets</small></span></label>
               <label className={paymentMethod==='card'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='card'} onChange={()=>setPaymentMethod('card')}/><span><CreditCard size={18}/><b>Card</b><small>Visa and supported bank cards</small></span></label>
-              <label className={paymentMethod==='bank_transfer'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='bank_transfer'} onChange={()=>setPaymentMethod('bank_transfer')}/><span><Building2 size={18}/><b>Bank payment</b><small>Supported bank transfer options</small></span></label>
             </div>
-            <div className="checkout-payment-notice"><ShieldCheck size={17}/><span>No card PIN, mobile-money PIN or security code is collected here. The payment provider has not yet been connected, so selecting a preference does not initiate a charge.</span></div>
+            {!needsDeliveryAddress && paymentMethod === 'mobile_money' && <div className="checkout-address-form checkout-payment-phone"><label>Mobile-money phone<input value={checkoutPhone} onChange={event=>setCheckoutPhone(event.target.value)} placeholder="+255…"/></label></div>}
+            <div className="checkout-payment-notice"><ShieldCheck size={17}/><span>Solo Basket never asks for your card PIN or mobile-money PIN. Payment is completed on the provider’s secure hosted page.</span></div>
           </section>
         </div>
         <aside className="checkout-summary">
@@ -544,7 +578,9 @@ export default function ShopperPages(props: Props) {
           <div className="checkout-summary-total"><span>Total</span><b>{money(checkoutTotal)}</b></div>
           <button className="workspace-primary-button" disabled={!checkoutCanBeCreated} onClick={() => void createCheckout()}>{checkoutSubmitting ? 'Creating checkout…' : checkoutReceipt ? 'Checkout created · awaiting payment' : 'Create checkout · '+money(checkoutTotal)} <ArrowRight size={16}/></button>
           {checkoutError && <div className="checkout-alert" role="alert"><b>Checkout was not created</b><span>{checkoutError}</span></div>}
-          {checkoutReceipt ? <div className="checkout-created" role="status"><div className="checkout-created-icon"><Check size={17}/></div><div><b>Checkout {checkoutReceipt.checkout_code} created</b><span>{checkoutReceipt.merchant_order_count} merchant order{checkoutReceipt.merchant_order_count===1?'':'s'} are waiting for verified payment.</span><small>Payment has not been taken. The payment-provider connection is still pending, so merchants will not receive a paid order yet.</small></div></div> : <div className="checkout-provider-pending"><Clock3 size={16}/><span><b>Payment provider setup pending</b><small>This step safely creates an unpaid checkout. A configured provider and verified merchant settlement setup are required before payment can be collected.</small></span></div>}
+          {paymentError && <div className="checkout-alert" role="alert"><b>Payment could not start</b><span>{paymentError}</span></div>}
+          {checkoutReceipt && <button className="workspace-primary-button" disabled={paymentSubmitting} onClick={() => void startPayment()}>{paymentSubmitting ? 'Opening secure payment…' : 'Continue to secure payment · '+money(checkoutReceipt.total_amount)} <ArrowRight size={16}/></button>}
+          {checkoutReceipt ? <div className="checkout-created" role="status"><div className="checkout-created-icon"><Check size={17}/></div><div><b>Checkout {checkoutReceipt.checkout_code} created</b><span>{checkoutReceipt.merchant_order_count} merchant order{checkoutReceipt.merchant_order_count===1?'':'s'} are saved and awaiting verified payment.</span><small>Orders remain unpaid until the payment provider verifies the transaction. Merchants cannot accept them as paid yet.</small></div></div> : <div className="checkout-provider-pending"><Clock3 size={16}/><span><b>Payment step</b><small>After checkout creation, you will continue to the provider’s secure hosted payment page. The provider must be configured and every merchant settlement destination verified.</small></span></div>}
           {!checkoutMinimumsMet && <p className="checkout-warning">One or more merchant minimums have not been reached.</p>}
           {!checkoutOptionsValid && <p className="checkout-warning">Select an available fulfilment option for every business.</p>}
           {needsDeliveryAddress && (!checkoutAddress.trim() || !checkoutPhone.trim()) && <p className="checkout-warning">Add a delivery address and contact phone to finish the review.</p>}
