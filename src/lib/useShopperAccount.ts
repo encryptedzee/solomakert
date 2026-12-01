@@ -58,6 +58,7 @@ export function useShopperAccount() {
   const [householdPreferences, setHouseholdPreferences] = useState<HouseholdPreferences | null>(null)
   const [accountLoading, setAccountLoading] = useState(Boolean(supabase))
   const [accountError, setAccountError] = useState<string | null>(null)
+  const [shopperAnalyticsConsent, setShopperAnalyticsConsent] = useState(false)
 
   const loadHousehold = useCallback(async (userId: string) => {
     if (!supabase) return null
@@ -83,6 +84,27 @@ export function useShopperAccount() {
     setHouseholdPreferences(preferences ?? null)
     return data
   }, [])
+
+  useEffect(() => {
+    if (!session?.user) {
+      setShopperAnalyticsConsent(false)
+      return
+    }
+    let cancelled = false
+    supabase?.from('profiles')
+      .select('shopper_analytics_consent')
+      .eq('id', session.user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (error) {
+          setAccountError('Could not load your analytics privacy preference.')
+          return
+        }
+        setShopperAnalyticsConsent(data?.shopper_analytics_consent === true)
+      })
+    return () => { cancelled = true }
+  }, [session?.user.id])
 
   useEffect(() => {
     if (!supabase) {
@@ -422,18 +444,22 @@ export function useShopperAccount() {
   const saveProfileSettings = useCallback(async (input: {
     display_name: string
     preferred_language: 'en' | 'sw'
+    shopper_analytics_consent: boolean
   }): Promise<void> => {
     if (!supabase || !session?.user) throw new Error('Sign in to update account settings.')
     const { error } = await supabase.from('profiles').upsert({
       id: session.user.id,
       display_name: input.display_name.trim() || null,
       preferred_language: input.preferred_language,
+      shopper_analytics_consent: input.shopper_analytics_consent,
+      shopper_analytics_consent_updated_at: new Date().toISOString(),
     }, { onConflict: 'id' })
     if (error) throw error
+    setShopperAnalyticsConsent(input.shopper_analytics_consent)
   }, [session])
 
   return {
-    session, household, householdPreferences, accountLoading, accountError, setAccountError,
+    session, household, householdPreferences, accountLoading, accountError, setAccountError, shopperAnalyticsConsent,
     signIn, signUp, signOut, saveHousehold, loadSavedItems, saveItem, removeSavedItem, restoreBasket, loadStoreBaskets, persistBasket,
     loadMealPlans, createMealPlan, savePlannedMeal, removePlannedMeal, saveProfileSettings,
   }
