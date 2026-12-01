@@ -264,11 +264,12 @@ export function useShopperAccount() {
 
     const { data: rows, error } = await supabase
       .from('basket_items')
-      .select('client_product_key, product_id, retailer_product_id, product_name_snapshot, quantity')
+      .select('client_product_key, product_id, retailer_product_id, product_name_snapshot, quantity, selected_option_ids')
       .eq('basket_id', basketId)
     if (error) throw error
 
     const restored: Record<string, number> = {}
+    const restoredOptions: Record<string, string[]> = {}
     for (const row of rows ?? []) {
       const product = products.find(item =>
         (row.client_product_key && item.id === row.client_product_key)
@@ -277,14 +278,18 @@ export function useShopperAccount() {
         || (!row.client_product_key && !row.product_id && !row.retailer_product_id
           && item.name === row.product_name_snapshot)
       )
-      if (product) restored[product.id] = Math.min(99, (restored[product.id] ?? 0) + Number(row.quantity))
+      if (product) {
+        restored[product.id] = Math.min(99, (restored[product.id] ?? 0) + Number(row.quantity))
+        const optionIds = row.selected_option_ids ?? []
+        if (optionIds.length) restoredOptions[product.id] = optionIds
+      }
     }
-    return { basketId, basket: restored }
+    return { basketId, basket: restored, selectedOptions: restoredOptions }
   }, [household, session])
 
   const loadStoreBaskets = useCallback(async (productsByStore: Record<string, ShopperProduct[]>) => {
     if (!supabase || !session?.user || !household) {
-      return { basketIds: {} as Record<string, string>, baskets: {} as Record<string, Record<string, number>> }
+      return { basketIds: {} as Record<string, string>, baskets: {} as Record<string, Record<string, number>>, selectedOptionsByStore: {} as Record<string, Record<string, string[]>> }
     }
     const storeIds = Object.keys(productsByStore).filter(id => /^[0-9a-f-]{36}$/i.test(id))
     if (!storeIds.length) {
@@ -312,12 +317,13 @@ export function useShopperAccount() {
 
     const { data: itemRows, error: itemError } = await supabase
       .from('basket_items')
-      .select('basket_id, client_product_key, product_id, retailer_product_id, product_name_snapshot, quantity')
+      .select('basket_id, client_product_key, product_id, retailer_product_id, product_name_snapshot, quantity, selected_option_ids')
       .in('basket_id', chosen.map(row => row.id))
     if (itemError) throw itemError
 
     const storeByBasketId = new Map(chosen.map(row => [row.id, row.store_id]))
     const baskets: Record<string, Record<string, number>> = {}
+    const selectedOptionsByStore: Record<string, Record<string, string[]>> = {}
     for (const row of itemRows ?? []) {
       const storeId = storeByBasketId.get(row.basket_id)
       if (!storeId) continue
@@ -333,15 +339,21 @@ export function useShopperAccount() {
         const current = baskets[storeId] ?? {}
         current[product.id] = Math.min(99, (current[product.id] ?? 0) + Number(row.quantity))
         baskets[storeId] = current
+        const optionIds = row.selected_option_ids ?? []
+        if (optionIds.length) {
+          selectedOptionsByStore[storeId] = selectedOptionsByStore[storeId] ?? {}
+          selectedOptionsByStore[storeId][product.id] = optionIds
+        }
       }
     }
-    return { basketIds, baskets }
+    return { basketIds, baskets, selectedOptionsByStore }
   }, [household, session])
 
   const persistBasket = useCallback(async (
     basketId: string,
     basket: Record<string, number>,
     products: ShopperProduct[],
+    selectedOptionIdsByProduct: Record<string, string[]> = {},
   ) => {
     if (!supabase) throw new Error('Supabase is not configured.')
     const items = products
@@ -354,6 +366,7 @@ export function useShopperAccount() {
         quantity: basket[product.id],
         unit: product.unit,
         unit_price_snapshot: product.price,
+        selected_option_ids: selectedOptionIdsByProduct[product.id] ?? [],
       }))
     const { error } = await supabase.rpc('sync_basket_items', {
       p_basket_id: basketId,
