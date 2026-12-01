@@ -155,8 +155,8 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
         const index = timeline.findIndex(step=>step.id===order.status)
         const progress = order.status === 'rejected' || order.status === 'cancelled' || order.status === 'payment_failed' ? -1 : index
         const lastLocation = order.delivery?.location_updated_at ? new Date(order.delivery.location_updated_at) : null
-        const isLocationFresh = lastLocation ? Date.now()-lastLocation.getTime()<120000 : false
         const hasGps = order.delivery?.current_latitude !== null && order.delivery?.current_latitude !== undefined && order.delivery?.current_longitude !== null && order.delivery?.current_longitude !== undefined
+        const isLocationFresh = hasGps && lastLocation !== null && Date.now()-lastLocation.getTime()<120000
         const address = order.delivery_address && typeof order.delivery_address === 'object' && !Array.isArray(order.delivery_address) ? order.delivery_address as Record<string,unknown> : {}
         return <article className="shopper-order-card" key={order.id}>
           <div className="shopper-order-head"><div><span className="workspace-kicker">{new Date(order.created_at).toLocaleString('en-TZ',{dateStyle:'medium',timeStyle:'short'})}</span><h2>{order.order_code}</h2><small>{order.fulfillment_type==='delivery'?'Home delivery':'Store collection'}</small></div><div className="shopper-order-state"><span className={'order-state-dot '+(order.status==='delivered'?'complete':order.status==='rejected'||order.status==='cancelled'?'failed':'active')}/><b>{order.status.replaceAll('_',' ')}</b></div></div>
