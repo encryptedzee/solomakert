@@ -28,12 +28,14 @@ type ProductWithCatalog = ProductRow & { catalog: CatalogRow | null; currentPric
 type OrderWithRelations = OrderRow & { items: OrderItemRow[]; delivery: DeliveryRow | null }
 
 const merchantTypes = [
-  { value: 'supermarket', title: 'Supermarket', detail: 'Groceries, fresh food and household essentials', icon: ShoppingBag },
-  { value: 'grocery_store', title: 'Grocery shop', detail: 'A local shop or specialist food store', icon: Store },
-  { value: 'restaurant', title: 'Restaurant', detail: 'Ready-made meals, menus and delivery', icon: Utensils },
-  { value: 'prepared_food', title: 'Bakery & prepared food', detail: 'Baked goods, prepared meals and food products', icon: HeartHandshake },
-  { value: 'retail_store', title: 'Fashion & retail', detail: 'Clothing, accessories, electronics and other goods', icon: Package },
-  { value: 'other', title: 'Other business', detail: 'A different product or service category', icon: Building2 },
+  { value: 'grocery', merchantType: 'supermarket', title: 'Groceries & supermarkets', detail: 'Food, fresh produce and household essentials', icon: ShoppingBag },
+  { value: 'restaurant', merchantType: 'restaurant', title: 'Restaurants & meals', detail: 'Ready-made meals, menus and delivery', icon: Utensils },
+  { value: 'fashion', merchantType: 'retail_store', title: 'Fashion & clothing', detail: 'Clothing, shoes, accessories and bags', icon: Package },
+  { value: 'electronics', merchantType: 'retail_store', title: 'Electronics', detail: 'Phones, computers and electronic goods', icon: Package },
+  { value: 'beauty', merchantType: 'retail_store', title: 'Beauty & personal care', detail: 'Skincare, haircare and cosmetics', icon: HeartHandshake },
+  { value: 'home_living', merchantType: 'retail_store', title: 'Home & living', detail: 'Furniture, kitchen and home products', icon: Building2 },
+  { value: 'services', merchantType: 'other', title: 'Services', detail: 'Local and professional services', icon: Building2 },
+  { value: 'general', merchantType: 'other', title: 'Other business', detail: 'Other products or business categories', icon: Store },
 ] as const
 
 const nav: { id: PortalTab; label: string; icon: typeof LayoutDashboard; group: string }[] = [
@@ -234,7 +236,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [selectedStoreId, setSelectedStoreId] = useState('')
 
   const [businessName, setBusinessName] = useState('')
-  const [businessCategory, setBusinessCategory] = useState('supermarket')
+  const [businessCategory, setBusinessCategory] = useState('grocery')
   const [businessPhone, setBusinessPhone] = useState('')
   const [businessEmail, setBusinessEmail] = useState('')
   const [businessCity, setBusinessCity] = useState('Dar es Salaam')
@@ -445,7 +447,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       const { data: created, error: retailerError } = await supabase.from('retailers').insert({
         name: businessName.trim(),
         slug,
-        merchant_type: businessCategory,
+        merchant_type: merchantTypes.find(type => type.value === businessCategory)?.merchantType ?? 'other',
         created_by: session.user.id,
         status: 'pending',
         public_phone: businessPhone.trim() || null,
@@ -463,7 +465,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         retailer_id: created.id,
         slug,
         display_name: businessName.trim(),
-        primary_vertical: businessCategory === 'restaurant' || businessCategory === 'prepared_food' ? 'restaurant' : businessCategory === 'retail_store' ? 'fashion' : businessCategory === 'supermarket' || businessCategory === 'grocery_store' ? 'grocery' : 'general',
+        primary_vertical: businessCategory,
         public_phone: businessPhone.trim() || null,
         public_email: businessEmail.trim() || session.user.email || null,
         is_published: false,
