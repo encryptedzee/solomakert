@@ -347,3 +347,11 @@
   .marketplace-merchant-invite>button{width:100%}
   .marketplace-section-heading>button{font-size:8px}
 }
+
+
+.checkout-created{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #cfe3d3;border-radius:10px;background:#f1f8f2;color:#38704b}
+.checkout-created-icon{width:29px;height:29px;flex:0 0 auto;display:grid;place-items:center;border-radius:9px;background:#dcefe0;color:#267143}
+.checkout-created>div:last-child{display:flex;flex-direction:column;gap:4px}
+.checkout-created b{font-size:10px;color:#2c6340}
+.checkout-created span{font-size:9px;line-height:1.45;color:#5f7c66}
+.checkout-created small{font-size:8px;line-height:1.5;color:#7d8f7f}
