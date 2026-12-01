@@ -123,12 +123,22 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="workspace-heading"><div><span className="workspace-eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action}</div>
 }
 
+function stockLabel(product: Product): string {
+  if (product.priceSource === 'sample') return 'Demonstration listing'
+  const quantity = product.quantityAvailable
+  if (product.availability === 'in_stock') return quantity === null || quantity === undefined ? 'Reported in stock' : 'Reported in stock · ' + quantity + ' available'
+  if (product.availability === 'low_stock') return quantity === null || quantity === undefined ? 'Low stock reported' : 'Low stock · ' + quantity + ' available'
+  if (product.availability === 'out_of_stock') return 'Out of stock reported'
+  if (product.inventoryObservedAt) return 'Stock status unknown · last reported ' + new Date(product.inventoryObservedAt).toLocaleDateString()
+  return 'Stock status unknown'
+}
+
 function ProductGrid({ products, basket, saved, onQuantity, onToggleSaved, onProduct }: Pick<Props, 'products'|'basket'|'saved'|'onQuantity'|'onToggleSaved'|'onProduct'>) {
   if (!products.length) return <div className="workspace-empty"><Search size={28}/><b>No products here yet</b><span>Try another category or check back when a retailer publishes more products.</span></div>
   return <div className="workspace-product-grid">
     {products.map(product => <article className="workspace-product-card" key={product.id}>
       <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
-      <div className="workspace-product-copy"><button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button><p>{product.detail}</p><span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span><div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" onClick={() => onQuantity(product.id, 1)}>Add <Plus size={13}/></button>}</div></div>
+      <div className="workspace-product-copy"><button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button><p>{product.detail}</p><span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span><span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span><div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && basket[product.id] >= product.quantityAvailable)} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => onQuantity(product.id, 1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : 'Add'} <Plus size={13}/></button>}</div></div>
     </article>)}
   </div>
 }
