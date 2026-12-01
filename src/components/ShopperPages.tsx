@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
-  Leaf, Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
-  Wallet, X, Heart, ChevronRight, LogOut, ChefHat,
+  Minus, Plus, Search, ShoppingBasket, Trash2,
+  Wallet, Heart, ChevronRight, LogOut, ChefHat,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
 import type { HouseholdPreferences, HouseholdProfile, MealIngredient, MealPlanRecord, PlannedMealRecord } from '../lib/useShopperAccount'
