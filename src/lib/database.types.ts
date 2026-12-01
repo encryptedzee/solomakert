@@ -1295,7 +1295,6 @@ export type Database = {
           payment_method?: string
           provider_code?: string
           status?: string
-          settlement_split_snapshot?: Json
           updated_at?: string
         }
         Relationships: [
