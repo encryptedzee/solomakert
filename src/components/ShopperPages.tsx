@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
-  Leaf, Minus, Plus, Search, Settings, ShoppingBasket, Sparkles, Trash2, Utensils,
-  Wallet, X, Heart, ChevronRight, LogOut, House, Users, Globe2, ChefHat,
+  Leaf, Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
+  Wallet, X, Heart, ChevronRight, LogOut, ChefHat,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
 import type { HouseholdPreferences, HouseholdProfile, MealIngredient, MealPlanRecord, PlannedMealRecord } from '../lib/useShopperAccount'
@@ -50,6 +50,10 @@ type MealInput = {
 type Props = {
   page: ShopperPage
   products: Product[]
+  filteredProducts: Product[]
+  categories: string[]
+  category: string
+  onCategory: (category: string) => void
   basket: Record<string, number>
   saved: string[]
   subtotal: number
@@ -61,7 +65,6 @@ type Props = {
   plans: MealPlanRecord[]
   signedIn: boolean
   email: string
-  busy?: boolean
   onChangePage: (page: ShopperPage) => void
   onQuantity: (id: string, delta: number) => void
   onToggleSaved: (id: string) => void
@@ -101,7 +104,6 @@ export default function ShopperPages(props: Props) {
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [settingsMessage, setSettingsMessage] = useState('')
   const [settingsBusy, setSettingsBusy] = useState(false)
-  const [basketNote, setBasketNote] = useState('')
 
   const allMeals = useMemo(() => plans.flatMap(plan => plan.planned_meals.map(meal => ({ ...meal, planTitle: plan.title, planId: plan.id }))).sort((a,b) => a.meal_date.localeCompare(b.meal_date)), [plans])
   const savedProducts = products.filter(product => saved.includes(product.id))
@@ -176,8 +178,8 @@ export default function ShopperPages(props: Props) {
   if (page === 'shop') {
     return <section className="shopper-workspace">
       <PageHeading eyebrow="THE SHOP" title="Find your everyday essentials" description="Browse the available catalogue, check pack sizes and build your basket." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>}/>
-      <div className="workspace-filter-row">{['All items', ...Array.from(new Set(products.map(product => product.category)))].map(category => <button key={category} onClick={() => { const node = document.querySelector<HTMLInputElement>('#product-search'); if (node) node.value = ''; }} className="workspace-filter-chip" data-category={category}>{category}</button>)}</div>
-      <ProductGrid products={products} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>
+      <div className="workspace-filter-row">{props.categories.map(option => <button key={option} onClick={() => props.onCategory(option)} className={props.category===option?'workspace-filter-chip active':'workspace-filter-chip'}>{option}</button>)}</div>
+      <ProductGrid products={props.filteredProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>
     </section>
   }
 
@@ -214,7 +216,6 @@ export default function ShopperPages(props: Props) {
         <aside className="workspace-basket-summary"><span className="workspace-kicker">BASKET SUMMARY</span><h2>{count} {count===1?'item':'items'}</h2><div className="workspace-total-row"><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="workspace-total-row"><span>Delivery</span><b>Not included</b></div><div className="workspace-total-row total"><span>Estimated total</span><b>{money(subtotal)}</b></div>
           {budgetTarget>0?<div className={`workspace-budget-card ${budgetState}`}><div className="workspace-budget-heading"><span>Household budget</span><b>{Math.round(progress)}%</b></div><div className="workspace-budget-track"><span style={{width:`${progress}%`}}/></div><div className="workspace-budget-values"><span>Spent {money(subtotal)}</span><b>{remaining<0?money(Math.abs(remaining))+' over':money(Math.max(0,remaining))+' left'}</b></div><small>{budgetState==='over'?'You are over your target. Reduce quantities or swap items.':budgetState==='close'?'Getting close to your planned budget.':'You are within your planned budget.'}</small></div>:<button className="workspace-light-button" onClick={props.onEditHousehold}>Set a household budget</button>}
           <div className="workspace-checkout-honesty"><b>Retailer checkout is not connected yet</b><span>This basket is for planning and review. It does not place an order or reserve stock.</span></div><button className="workspace-primary-button" disabled title="Checkout will be enabled after a real retailer integration is connected.">Continue to retailer <ArrowRight size={15}/></button><p className="workspace-subnote">Sample prices are demonstrations. Final price, availability and delivery are confirmed by the retailer.</p>
-          {basketNote&&<p className="workspace-feedback">{basketNote}</p>}
         </aside>
       </div>
     </section>
