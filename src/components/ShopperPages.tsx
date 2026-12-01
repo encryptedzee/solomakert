@@ -103,6 +103,7 @@ type Props = {
   plans: MealPlanRecord[]
   signedIn: boolean
   email: string
+  shopperAnalyticsConsent: boolean
   onChangePage: (page: ShopperPage) => void
   onSelectStore: (storeId: string) => void
   onSell: () => void
@@ -116,7 +117,7 @@ type Props = {
   onCreatePlan: (input: { title: string; start_date: string; end_date: string }) => Promise<MealPlanRecord>
   onSaveMeal: (input: MealInput) => Promise<void>
   onRemoveMeal: (mealId: string, planId: string) => Promise<void>
-  onSaveProfile: (input: { display_name: string; preferred_language: 'en' | 'sw' }) => Promise<void>
+  onSaveProfile: (input: { display_name: string; preferred_language: 'en' | 'sw'; shopper_analytics_consent: boolean }) => Promise<void>
 }
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
@@ -162,8 +163,11 @@ export default function ShopperPages(props: Props) {
   const [paymentMethod, setPaymentMethod] = useState<'mobile_money'|'card'|'bank_transfer'>('mobile_money')
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
+  const [analyticsConsent, setAnalyticsConsent] = useState(props.shopperAnalyticsConsent)
   const [settingsMessage, setSettingsMessage] = useState('')
   const [settingsBusy, setSettingsBusy] = useState(false)
+
+  useEffect(() => { if (page === 'settings') setAnalyticsConsent(props.shopperAnalyticsConsent) }, [page, props.shopperAnalyticsConsent])
 
   useEffect(() => {
     const client = supabase
@@ -534,7 +538,7 @@ export default function ShopperPages(props: Props) {
   if (page === 'settings') {
     return <section className="shopper-workspace">
       <PageHeading eyebrow="PREFERENCES & ACCESS" title="Settings" description="Manage how Solo Basket supports your household and account."/>
-      <div className="workspace-settings-layout"><article className="workspace-account-card"><span className="workspace-kicker">HOUSEHOLD & BUDGET</span><h2>Shopping preferences</h2><p>Update household size, city, weekly budget, dietary preferences and excluded ingredients in one place.</p><button className="workspace-primary-button" onClick={props.onEditHousehold}>Open household settings <ArrowRight size={15}/></button></article><article className="workspace-account-card"><span className="workspace-kicker">LANGUAGE</span><h2>Preferred language</h2><p>Choose the language you would like to use. More translated product labels will follow as the catalogue expands.</p><label className="workspace-field">Language<select value={language} onChange={event=>setLanguage(event.target.value as 'en'|'sw')}><option value="en">English</option><option value="sw">Kiswahili</option></select></label><button className="workspace-primary-button" disabled={!signedIn||settingsBusy} onClick={async()=>{setSettingsBusy(true);setSettingsMessage('');try{await props.onSaveProfile({display_name:household?.display_name||email.split('@')[0]||'Shopper',preferred_language:language});setSettingsMessage('Language preference saved to your profile.')}catch(error){setSettingsMessage(error instanceof Error?error.message:'Could not save your settings.')}finally{setSettingsBusy(false)}}}>{settingsBusy?'Saving…':'Save language preference'}</button>{!signedIn&&<p className="workspace-subnote">Sign in to save language settings to your account.</p>}{settingsMessage&&<p className="workspace-feedback" role="status">{settingsMessage}</p>}</article><article className="workspace-account-card"><span className="workspace-kicker">PRIVACY & TRUST</span><h2>Your shopping data</h2><p>Household settings and baskets are private to your account. Retailer analytics will use authorised, consent-aware data and will distinguish observed activity from derived insights.</p></article></div>
+      <div className="workspace-settings-layout"><article className="workspace-account-card"><span className="workspace-kicker">HOUSEHOLD & BUDGET</span><h2>Shopping preferences</h2><p>Update household size, city, weekly budget, dietary preferences and excluded ingredients in one place.</p><button className="workspace-primary-button" onClick={props.onEditHousehold}>Open household settings <ArrowRight size={15}/></button></article><article className="workspace-account-card"><span className="workspace-kicker">LANGUAGE</span><h2>Preferred language</h2><p>Choose the language you would like to use. More translated product labels will follow as the catalogue expands.</p><label className="workspace-field">Language<select value={language} onChange={event=>setLanguage(event.target.value as 'en'|'sw')}><option value="en">English</option><option value="sw">Kiswahili</option></select></label><button className="workspace-primary-button" disabled={!signedIn||settingsBusy} onClick={async()=>{setSettingsBusy(true);setSettingsMessage('');try{await props.onSaveProfile({display_name:household?.display_name||email.split('@')[0]||'Shopper',preferred_language:language,shopper_analytics_consent:analyticsConsent});setSettingsMessage('Language preference saved to your profile.')}catch(error){setSettingsMessage(error instanceof Error?error.message:'Could not save your settings.')}finally{setSettingsBusy(false)}}}>{settingsBusy?'Saving…':'Save language preference'}</button>{!signedIn&&<p className="workspace-subnote">Sign in to save language settings to your account.</p>}{settingsMessage&&<p className="workspace-feedback" role="status">{settingsMessage}</p>}</article><article className="workspace-account-card"><span className="workspace-kicker">PRIVACY & TRUST</span><h2>Your shopping data</h2><p>Household settings and baskets are private to your account. You can choose whether pseudonymous shopping activity is included in aggregated retailer demand insights. Your choice is optional and can be changed at any time.</p><label className="workspace-consent-toggle"><input type="checkbox" checked={analyticsConsent} onChange={event=>setAnalyticsConsent(event.target.checked)} disabled={!signedIn}/><span><b>Share anonymous shopping activity for retailer insights</b><small>When enabled, limited events such as product views and basket additions may be counted in aggregated reports. Search text, names, addresses, payment details and individual shopping histories are not shown to retailers.</small></span></label><button className="workspace-primary-button" disabled={!signedIn||settingsBusy||analyticsConsent===props.shopperAnalyticsConsent} onClick={async()=>{setSettingsBusy(true);setSettingsMessage('');try{await props.onSaveProfile({display_name:household?.display_name||email.split('@')[0]||'Shopper',preferred_language:language,shopper_analytics_consent:analyticsConsent});setSettingsMessage('Your analytics privacy preference has been saved.')}catch(error){setSettingsMessage(error instanceof Error?error.message:'Could not save your privacy preference.')}finally{setSettingsBusy(false)}}}>{settingsBusy?'Saving…':'Save privacy preference'}</button>{!signedIn&&<p className="workspace-subnote">Sign in to manage analytics consent.</p>}</article></div>
     </section>
   }
 
