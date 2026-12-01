@@ -828,3 +828,22 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:10px 3px;colo
 .workspace-consent-toggle span{display:grid;gap:6px}
 .workspace-consent-toggle b{font-size:14px;line-height:1.4}
 .workspace-consent-toggle small{font-size:12px;line-height:1.55;color:var(--muted,#667085)}
+
+
+/* Dedicated supermarket identity inside the wider Solo Basket marketplace */
+.approved-supermarket-kicker{display:block;color:#e0f0df;font-size:10px;letter-spacing:1.45px;font-weight:800;margin-bottom:10px;text-transform:uppercase}
+.approved-hero .hero-copy{width:58%;max-width:590px}
+.approved-hero .hero-copy h1{font-size:clamp(31px,3vw,43px);line-height:1.08;letter-spacing:-1.2px}
+.approved-hero .hero-copy p{max-width:420px;font-size:13px;line-height:1.6}
+.approved-hero .hero-copy button{border-radius:8px;min-height:42px;padding:0 17px}
+.approved-section-title>div{display:flex;flex-direction:column;gap:5px}
+.approved-section-title p{font-size:10px;color:#87948a;margin:0}
+@media(max-width:640px){
+  .approved-hero{min-height:220px;padding:23px 19px}
+  .approved-hero .hero-copy{width:72%}
+  .approved-hero .hero-copy h1{font-size:30px}
+  .approved-hero .hero-copy p{font-size:10px;max-width:260px}
+  .approved-supermarket-kicker{font-size:8px;letter-spacing:1px}
+  .approved-section-title h2{font-size:15px}
+  .approved-section-title p{font-size:9px}
+}
