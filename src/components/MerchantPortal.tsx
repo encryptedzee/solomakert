@@ -1252,7 +1252,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             <section className="merchant-panel">
               <div className="merchant-panel-head">
                 <div><h2>Merchant subscription</h2><p>Subscription status and billing periods for this business.</p></div>
-                <Badge tone={subscription?.status === 'active' ? 'green' : subscription?.status === 'past_due' ? 'amber' : 'gray'}>{subscription?.status ?? 'Not activated'}</Badge>
+                <Badge tone={subscription?.status === 'active' ? 'green' : subscription?.status === 'past_due' ? 'amber' : 'neutral'}>{subscription?.status ?? 'Not activated'}</Badge>
               </div>
               <div className="merchant-plan-card">
                 <span className="merchant-eyebrow">SOLO BASKET BUSINESS</span>
@@ -1294,7 +1294,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             {subscriptionInvoices.length ? <div className="merchant-table-wrap"><table className="merchant-table"><thead><tr><th>Plan</th><th>Amount</th><th>Status</th><th>Period</th><th>Created</th></tr></thead><tbody>{subscriptionInvoices.map(invoice=><tr key={invoice.id}>
               <td>{invoice.plan_code}</td>
               <td>{formatMoney(Number(invoice.amount),invoice.currency_code)}</td>
-              <td><Badge tone={invoice.status === 'paid' ? 'green' : invoice.status === 'failed' ? 'red' : invoice.status === 'pending' ? 'amber' : 'gray'}>{invoice.status}</Badge></td>
+              <td><Badge tone={invoice.status === 'paid' ? 'green' : invoice.status === 'failed' ? 'red' : invoice.status === 'pending' ? 'amber' : 'neutral'}>{invoice.status}</Badge></td>
               <td>{invoice.period_start && invoice.period_end ? new Date(invoice.period_start).toLocaleDateString()+' – '+new Date(invoice.period_end).toLocaleDateString() : '—'}</td>
               <td>{new Date(invoice.created_at).toLocaleDateString()}</td>
             </tr>)}</tbody></table></div> : <div className="merchant-billing-empty"><b>No billing records yet.</b><p>No invoices have been created for this business.</p></div>}
