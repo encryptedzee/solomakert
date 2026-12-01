@@ -161,6 +161,38 @@ export function useShopperAccount() {
     return data
   }, [session, household])
 
+  const loadSavedItems = useCallback(async () => {
+    if (!supabase || !session?.user || !household) return []
+    const { data, error } = await supabase
+      .from('saved_items')
+      .select('retailer_product_id')
+      .eq('household_id', household.id)
+      .not('retailer_product_id', 'is', null)
+    if (error) throw error
+    return (data ?? [])
+      .flatMap(row => row.retailer_product_id ? [`retailer:${row.retailer_product_id}`] : [])
+  }, [household, session])
+
+  const saveItem = useCallback(async (retailerProductId: string) => {
+    if (!supabase || !session?.user || !household) throw new Error('Sign in and set up a household to sync saved products.')
+    const { error } = await supabase.from('saved_items').insert({
+      household_id: household.id,
+      retailer_product_id: retailerProductId,
+    })
+    // A retry after a network interruption can hit the household/product unique index.
+    if (error && error.code !== '23505') throw error
+  }, [household, session])
+
+  const removeSavedItem = useCallback(async (retailerProductId: string) => {
+    if (!supabase || !session?.user || !household) throw new Error('Sign in and set up a household to manage saved products.')
+    const { error } = await supabase
+      .from('saved_items')
+      .delete()
+      .eq('household_id', household.id)
+      .eq('retailer_product_id', retailerProductId)
+    if (error) throw error
+  }, [household, session])
+
   const restoreBasket = useCallback(async (products: ShopperProduct[], storeId?: string | null) => {
     if (!supabase || !session?.user || !household) return null
     const scopedBaskets = storeId
@@ -226,6 +258,6 @@ export function useShopperAccount() {
 
   return {
     session, household, householdPreferences, accountLoading, accountError, setAccountError,
-    signIn, signUp, signOut, saveHousehold, restoreBasket, persistBasket,
+    signIn, signUp, signOut, saveHousehold, loadSavedItems, saveItem, removeSavedItem, restoreBasket, persistBasket,
   }
 }
