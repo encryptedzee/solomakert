@@ -22,6 +22,8 @@ type IntegrationRow = Database['public']['Tables']['retailer_integrations']['Row
 type StorefrontRow = Database['public']['Tables']['merchant_storefronts']['Row']
 type MemberRow = Database['public']['Tables']['retailer_memberships']['Row']
 type MerchantRole = MemberRow['role']
+type SubscriptionPlanRow = Database['public']['Tables']['merchant_subscription_plans']['Row']
+type SubscriptionInvoiceRow = Database['public']['Tables']['merchant_subscription_invoices']['Row']
 
 type MerchantAccount = { retailer: Retailer; role: MerchantRole }
 type PortalTab = 'overview' | 'orders' | 'storefront' | 'catalogue' | 'stores' | 'recipes' | 'delivery' | 'integrations' | 'intelligence' | 'team' | 'billing' | 'settings' | 'driver'
@@ -240,6 +242,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [apiKeyBusy,setApiKeyBusy] = useState(false)
   const [members, setMembers] = useState<MemberRow[]>([])
   const [subscription, setSubscription] = useState<Database['public']['Tables']['merchant_subscriptions']['Row'] | null>(null)
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanRow[]>([])
+  const [subscriptionInvoices, setSubscriptionInvoices] = useState<SubscriptionInvoiceRow[]>([])
   const [intelligence, setIntelligence] = useState<Database['public']['Functions']['get_merchant_intelligence']['Returns']>([])
   const [drivers, setDrivers] = useState<MemberRow[]>([])
   const [selectedStoreId, setSelectedStoreId] = useState('')
@@ -347,7 +351,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (quiet) setRefreshing(true); else setDataLoading(true)
     setMessage('')
     try {
-      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, storefrontResult] = await Promise.all([
+      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, storefrontResult, planResult, invoiceResult] = await Promise.all([
         supabase.from('stores').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
         supabase.from('retailer_products').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }),
         supabase.from('merchant_orders').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }).limit(100),
@@ -355,8 +359,10 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         supabase.from('retailer_memberships').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
         supabase.from('merchant_subscriptions').select('*').eq('retailer_id', retailer.id).maybeSingle(),
         supabase.from('merchant_storefronts').select('*').eq('retailer_id', retailer.id).maybeSingle(),
+        supabase.from('merchant_subscription_plans').select('*').eq('status', 'active').order('sort_order', { ascending: true }),
+        supabase.from('merchant_subscription_invoices').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }).limit(10),
       ])
-      for (const result of [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult]) if (result.error) throw result.error
+      for (const result of [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, planResult, invoiceResult]) if (result.error) throw result.error
       const storeRows = storeResult.data ?? []
       const productRows = productResult.data ?? []
       const catalogIds = Array.from(new Set(productRows.map(item => item.product_id)))
@@ -400,6 +406,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       setMembers(memberResult.data ?? [])
       setDrivers((memberResult.data ?? []).filter(item => item.role === 'driver' && item.status === 'active'))
       setSubscription(subscriptionResult.data)
+      setSubscriptionPlans(planResult.data ?? [])
+      setSubscriptionInvoices(invoiceResult.data ?? [])
       setStorefront(storefrontResult.data)
       if (retailer.status === 'active') {
         const from = new Date(Date.now() - 30 * 86400000).toISOString()
@@ -1239,8 +1247,59 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
 
         {tab === 'team' && <div className="merchant-view"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Business team</h2><p>Current members and the permissions assigned to their accounts.</p></div><Badge>{members.length} members</Badge></div>{members.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Account</th><th>Role</th><th>Access</th><th>Status</th></tr></thead><tbody>{members.map(member => <tr key={member.id}><td><b>{member.user_id === session.user.id ? 'You' : shortId(member.user_id)}</b></td><td>{member.role.replaceAll('_',' ')}</td><td>{member.role === 'owner' || member.role === 'admin' ? 'Business administration' : member.role === 'driver' ? 'Assigned delivery tasks' : member.role === 'analyst' ? 'Aggregated intelligence' : member.role === 'catalog_manager' ? 'Products and prices' : 'Assigned workspace permissions'}</td><td><Badge tone={member.status === 'active' ? 'green' : 'amber'}>{member.status}</Badge></td></tr>)}</tbody></table></div> : <EmptyState icon={Users} title="No team members yet" detail="You are the first business account. Team invitations will be enabled through verified email invitations."/>}<p className="merchant-security-note"><ShieldCheck size={16}/> Team membership and data access are enforced by database policies, not just by hiding buttons.</p></section></div>}
 
-        {tab === 'billing' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Merchant subscription</h2><p>Recurring access to the Solo Basket business platform.</p></div><Badge tone={subscription?.status === 'active' ? 'green' : 'amber'}>{subscription?.status ?? 'Not activated'}</Badge></div><div className="merchant-plan-card"><span className="merchant-eyebrow">SOLO BASKET BUSINESS</span><h2>{subscription?.plan_code ?? 'Plan not selected'}</h2><p>Storefront, catalogue, order operations and the merchant tools attached to your plan.</p>{subscription?.current_period_end && <small>Current period ends {new Date(subscription.current_period_end).toLocaleDateString()}</small>}<button disabled><CreditCard size={15}/> Billing activation follows the payment-provider setup</button></div></section>
-          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Connected settlement</h2><p>Businesses receive proceeds through an approved provider destination.</p></div></div><div className="merchant-guidelines"><div><ShieldCheck size={16}/><span><b>Verified business identity</b><small>Settlement accounts require provider verification.</small></span></div><div><CreditCard size={16}/><span><b>One checkout experience</b><small>Shoppers choose card or supported mobile money in one payment flow.</small></span></div><div><Wallet size={16}/><span><b>Merchant settlements</b><small>Funds are routed according to the connected provider's settlement rules.</small></span></div></div></section></div></div>}
+        {tab === 'billing' && <div className="merchant-view merchant-billing-view">
+          <div className="merchant-two-col">
+            <section className="merchant-panel">
+              <div className="merchant-panel-head">
+                <div><h2>Merchant subscription</h2><p>Subscription status and billing periods for this business.</p></div>
+                <Badge tone={subscription?.status === 'active' ? 'green' : subscription?.status === 'past_due' ? 'amber' : 'gray'}>{subscription?.status ?? 'Not activated'}</Badge>
+              </div>
+              <div className="merchant-plan-card">
+                <span className="merchant-eyebrow">SOLO BASKET BUSINESS</span>
+                <h2>{subscription?.plan_code ?? 'No plan selected'}</h2>
+                <p>{subscription?.status === 'active' ? 'Your business subscription is currently active.' : 'There is no active paid subscription for this business.'}</p>
+                {subscription?.price_amount !== null && subscription?.price_amount !== undefined && <div className="merchant-subscription-price"><b>{formatMoney(Number(subscription.price_amount),subscription.currency_code)}</b><small>{subscription.billing_interval ? 'per '+subscription.billing_interval.replaceAll('_',' ') : 'Price snapshot'}</small></div>}
+                {subscription?.current_period_start && <small>Current period started {new Date(subscription.current_period_start).toLocaleDateString()}</small>}
+                {subscription?.current_period_end && <small>Current period ends {new Date(subscription.current_period_end).toLocaleDateString()}</small>}
+                {subscription?.next_billing_at && <small>Next billing date {new Date(subscription.next_billing_at).toLocaleDateString()}</small>}
+                {subscription?.cancelled_at && <small>Cancellation recorded {new Date(subscription.cancelled_at).toLocaleDateString()}</small>}
+                <div className="merchant-billing-lock"><ShieldCheck size={16}/><span><b>Subscription changes are not available yet</b><small>No recurring billing has been activated. A plan, recurring payment method and provider approval must be configured before a subscription can be started or changed.</small></span></div>
+              </div>
+            </section>
+            <section className="merchant-panel">
+              <div className="merchant-panel-head"><div><h2>Connected settlement</h2><p>Shopper checkout and merchant proceeds are handled separately from your platform subscription.</p></div></div>
+              <div className="merchant-guidelines">
+                <div><ShieldCheck size={16}/><span><b>Verified business identity</b><small>Settlement destinations must be approved by the payment provider.</small></span></div>
+                <div><CreditCard size={16}/><span><b>One shopper checkout</b><small>Each merchant order is recorded separately under the combined shopper checkout.</small></span></div>
+                <div><Wallet size={16}/><span><b>Merchant settlements</b><small>Amounts are routed only through verified provider destinations and recorded payment confirmations.</small></span></div>
+              </div>
+            </section>
+          </div>
+
+          <section className="merchant-panel merchant-billing-catalogue">
+            <div className="merchant-panel-head"><div><h2>Available plans</h2><p>Only plans officially published by Solo Basket are shown here.</p></div></div>
+            {subscriptionPlans.length ? <div className="merchant-plan-grid">{subscriptionPlans.map(plan=><article className="merchant-published-plan" key={plan.id}>
+              <span className="merchant-eyebrow">{plan.billing_interval.toUpperCase()} PLAN</span>
+              <h3>{plan.name}</h3>
+              <p>{plan.description || 'Business tools and services defined for this plan.'}</p>
+              <div className="merchant-subscription-price"><b>{formatMoney(Number(plan.price_amount),plan.currency_code)}</b><small>per {plan.billing_interval.replaceAll('_',' ')}</small></div>
+              {Array.isArray(plan.features) && plan.features.length>0 && <ul>{plan.features.map((feature,index)=><li key={index}>{typeof feature==='string' ? feature : JSON.stringify(feature)}</li>)}</ul>}
+              <button className="merchant-secondary" disabled><CreditCard size={14}/> Plan activation not yet available</button>
+            </article>)}</div> : <div className="merchant-billing-empty"><CreditCard size={22}/><b>No subscription plans are published yet.</b><p>Plan prices and included features will appear here after Solo Basket formally approves the commercial offering. Your business will not be charged while no plan is active.</p></div>}
+            <p className="merchant-billing-note">Recurring subscription billing is separate from one-time shopper payments. No recurring charge or automatic renewal is active from this workspace.</p>
+          </section>
+
+          <section className="merchant-panel merchant-billing-invoices">
+            <div className="merchant-panel-head"><div><h2>Billing history</h2><p>Invoices recorded for this business subscription.</p></div></div>
+            {subscriptionInvoices.length ? <div className="merchant-table-wrap"><table className="merchant-table"><thead><tr><th>Plan</th><th>Amount</th><th>Status</th><th>Period</th><th>Created</th></tr></thead><tbody>{subscriptionInvoices.map(invoice=><tr key={invoice.id}>
+              <td>{invoice.plan_code}</td>
+              <td>{formatMoney(Number(invoice.amount),invoice.currency_code)}</td>
+              <td><Badge tone={invoice.status === 'paid' ? 'green' : invoice.status === 'failed' ? 'red' : invoice.status === 'pending' ? 'amber' : 'gray'}>{invoice.status}</Badge></td>
+              <td>{invoice.period_start && invoice.period_end ? new Date(invoice.period_start).toLocaleDateString()+' – '+new Date(invoice.period_end).toLocaleDateString() : '—'}</td>
+              <td>{new Date(invoice.created_at).toLocaleDateString()}</td>
+            </tr>)}</tbody></table></div> : <div className="merchant-billing-empty"><b>No billing records yet.</b><p>No invoices have been created for this business.</p></div>}
+          </section>
+        </div>}
 
         {tab === 'settings' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Business details</h2><p>Core account identity and verification status</p></div></div><div className="merchant-settings-list"><div><small>Legal / trading name</small><b>{retailer.legal_name || retailer.name}</b></div><div><small>Business category</small><b>{retailer.merchant_type.replaceAll('_',' ')}</b></div><div><small>Country</small><b>{retailer.country_code}</b></div><div><small>Business status</small><Badge tone={retailer.status === 'active' ? 'green' : 'amber'}>{retailer.status}</Badge></div><div><small>Public contact</small><b>{retailer.public_email || retailer.public_phone || 'Not supplied'}</b></div><div><small>Workspace role</small><b>{role?.replaceAll('_',' ')}</b></div></div></section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Platform access</h2><p>Your merchant and shopper experiences share one account.</p></div></div><div className="merchant-guidelines"><div><Globe2 size={16}/><span><b>Shopper marketplace</b><small>Public storefronts appear after business verification.</small></span></div><div><ShieldCheck size={16}/><span><b>Tenant security</b><small>Every merchant team is restricted to its own records.</small></span></div><div><Activity size={16}/><span><b>Audit and event history</b><small>Important order transitions are recorded as events.</small></span></div></div></section></div></div>}
       </div>
