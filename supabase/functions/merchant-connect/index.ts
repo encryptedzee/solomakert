@@ -20,7 +20,6 @@ const DEFAULT_SCOPES = [
   "inventory:write",
   "orders:read",
   "orders:write",
-  "delivery:read",
 ];
 
 const admin: SupabaseClient | null =
@@ -193,6 +192,7 @@ async function upsertCatalogProduct(key: ApiKeyRow, body: Record<string, unknown
   if (listingLookupError) throw listingLookupError;
 
   let productId: string | null = existingListing?.product_id ?? null;
+  const mayUpdateGlobalProduct = Boolean(existingListing?.product_id);
   if (!productId && gtin) {
     const { data: globalProduct, error: gtinError } = await admin
       .from("product_catalog")
@@ -213,10 +213,10 @@ async function upsertCatalogProduct(key: ApiKeyRow, body: Record<string, unknown
     is_active: true,
   };
 
-  if (productId) {
+  if (productId && mayUpdateGlobalProduct) {
     const { error } = await admin.from("product_catalog").update(catalogFields).eq("id", productId);
     if (error) throw error;
-  } else {
+  } else if (!productId) {
     const { data, error } = await admin.from("product_catalog").insert(catalogFields).select("id").single();
     if (error || !data) throw error ?? new Error("Could not create the global product record.");
     productId = data.id;
