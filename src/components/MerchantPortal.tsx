@@ -223,6 +223,10 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [products, setProducts] = useState<ProductWithCatalog[]>([])
   const [orders, setOrders] = useState<OrderWithRelations[]>([])
   const [integrations, setIntegrations] = useState<IntegrationRow[]>([])
+  const [apiKeys,setApiKeys] = useState<Array<{id:string;key_prefix:string;label:string;scopes:string[];created_at:string;last_used_at:string|null;expires_at:string|null;revoked_at:string|null}>>([])
+  const [apiKeyLabel,setApiKeyLabel] = useState('Primary POS connection')
+  const [issuedApiKey,setIssuedApiKey] = useState('')
+  const [apiKeyBusy,setApiKeyBusy] = useState(false)
   const [members, setMembers] = useState<MemberRow[]>([])
   const [subscription, setSubscription] = useState<Database['public']['Tables']['merchant_subscriptions']['Row'] | null>(null)
   const [intelligence, setIntelligence] = useState<Database['public']['Functions']['get_merchant_intelligence']['Returns']>([])
@@ -715,6 +719,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   }
 
   useEffect(() => { if (tab === 'recipes') void loadRecipes() }, [tab, retailer?.id])
+  useEffect(() => { if (tab === 'integrations' && canManageIntegrations) void loadApiKeys() }, [tab, retailer?.id, canManageIntegrations, loadApiKeys])
   async function publishRecipe(recipe: Database['public']['Tables']['recipes']['Row']) {
     if (!supabase || !retailer || retailer.status !== 'active') return
     const { error } = await supabase.from('recipes').update({ status: recipe.status === 'published' ? 'draft' : 'published' }).eq('id', recipe.id).eq('retailer_id', retailer.id)
@@ -725,6 +730,73 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     }
   }
 
+
+  const canManageIntegrations = ['owner','admin','integration_manager'].includes(role ?? '')
+
+  const loadApiKeys = useCallback(async () => {
+    const client = supabase
+    if (!client || !retailer || !canManageIntegrations) return
+    const { data, error } = await client.functions.invoke('merchant-connect', {
+      body: { action: 'list_api_keys', retailer_id: retailer.id },
+    })
+    if (error) { setMessage(error.message); return }
+    if (data?.error) { setMessage(String(data.error)); return }
+    setApiKeys(Array.isArray(data?.keys) ? data.keys : [])
+  }, [retailer?.id, role])
+
+  async function createApiKey(event: React.FormEvent) {
+    event.preventDefault()
+    const client = supabase
+    if (!client || !retailer || !canManageIntegrations) return
+    setApiKeyBusy(true)
+    setMessage('')
+    setIssuedApiKey('')
+    try {
+      const { data, error } = await client.functions.invoke('merchant-connect', {
+        body: { action: 'create_api_key', retailer_id: retailer.id, label: apiKeyLabel.trim(), expiry_days: 180 },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(String(data.error))
+      if (typeof data?.api_key !== 'string') throw new Error('The connector did not return an API key.')
+      setIssuedApiKey(data.api_key)
+      setApiKeyLabel('Primary POS connection')
+      await loadApiKeys()
+      setMessage('Merchant API key created. Copy it now; it cannot be shown again.')
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setApiKeyBusy(false)
+    }
+  }
+
+  async function revokeApiKey(keyId: string) {
+    const client = supabase
+    if (!client || !retailer || !canManageIntegrations) return
+    setApiKeyBusy(true)
+    try {
+      const { data, error } = await client.functions.invoke('merchant-connect', {
+        body: { action: 'revoke_api_key', retailer_id: retailer.id, key_id: keyId },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(String(data.error))
+      setMessage('API key revoked. Requests using it will no longer be accepted.')
+      await loadApiKeys()
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setApiKeyBusy(false)
+    }
+  }
+
+  async function copyIssuedApiKey() {
+    if (!issuedApiKey) return
+    try {
+      await navigator.clipboard.writeText(issuedApiKey)
+      setMessage('API key copied to clipboard.')
+    } catch {
+      setMessage('Clipboard access was blocked. Select and copy the key manually.')
+    }
+  }
 
   async function requestIntegration(provider: string) {
     if (!supabase || !retailer) return
@@ -990,7 +1062,17 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             const existing = integrations.find(item => item.provider === provider)
             const DisplayIcon = Icon as typeof Link2
             return <article key={String(provider)}><span><DisplayIcon size={21}/></span><div><b>{String(title)}</b><small>{String(description)}</small><Badge tone={existing?.status === 'connected' || existing?.status === 'active' ? 'green' : 'neutral'}>{existing?.status ?? 'Not connected'}</Badge></div><button disabled={Boolean(existing) || !canManageCatalogue} onClick={() => void requestIntegration(String(provider))}>{existing ? 'Requested' : 'Request connection'}</button></article>
-          })}</div><p className="merchant-security-note"><ShieldCheck size={16}/> API keys, payment credentials and webhook secrets are never collected in this browser screen. They will be stored and exchanged through secure server-side integration setup.</p></div></div>}
+          })}</div><p className="merchant-security-note"><ShieldCheck size={16}/> API keys, payment credentials and webhook secrets are never collected in this browser screen. They are handled through the secure server-side connector.</p></div>
+          <section className="merchant-panel merchant-api-panel">
+            <div className="merchant-panel-head"><div><h2>Solo Basket merchant API</h2><p>Connect your POS, inventory app or custom software through one standard endpoint.</p></div><Badge tone="green">Connector deployed</Badge></div>
+            {canManageIntegrations ? <form className="merchant-api-key-form" onSubmit={createApiKey}>
+              <label>API key label<input value={apiKeyLabel} onChange={event => setApiKeyLabel(event.target.value)} required minLength={2} maxLength={80} placeholder="e.g. Main POS integration"/></label>
+              <button className="merchant-primary" disabled={apiKeyBusy}>{apiKeyBusy ? 'Creating…' : 'Generate API key'} <Plus size={14}/></button>
+            </form> : <p className="merchant-muted">Only the business owner, administrator or integration manager can manage API keys.</p>}
+            {issuedApiKey && <div className="merchant-issued-key"><div><b>Copy your new key now</b><small>This is the only time the full key will be displayed. Solo Basket stores only a one-way hash.</small></div><code>{issuedApiKey}</code><button className="merchant-secondary" onClick={() => void copyIssuedApiKey()}><Check size={14}/> Copy key</button><button className="merchant-small-action" onClick={() => setIssuedApiKey('')}>Hide key</button></div>}
+            {apiKeys.length ? <div className="merchant-api-key-list">{apiKeys.map(key => <article key={key.id}><div><b>{key.label}</b><code>{key.key_prefix}••••••••</code><small>Created {new Date(key.created_at).toLocaleDateString()} · {key.last_used_at ? 'Last used '+new Date(key.last_used_at).toLocaleString() : 'Not used yet'}</small><small>Scopes: {key.scopes.join(', ')}</small></div><Badge tone={key.revoked_at || (key.expires_at && new Date(key.expires_at).getTime()<=Date.now()) ? 'red' : 'green'}>{key.revoked_at ? 'Revoked' : key.expires_at && new Date(key.expires_at).getTime()<=Date.now() ? 'Expired' : 'Active'}</Badge>{!key.revoked_at && (!key.expires_at || new Date(key.expires_at).getTime()>Date.now()) && <button className="merchant-small-action danger" disabled={apiKeyBusy} onClick={() => void revokeApiKey(key.id)}>Revoke</button>}</article>)}</div> : <EmptyState icon={Link2} title="No API keys created" detail="Generate a separate key for each POS or business system you connect."/>}
+            <details className="merchant-api-docs"><summary>Connector endpoint and first request</summary><p>Send requests from your business backend. Never put the key into a public website or mobile app.</p><code>{(import.meta.env.VITE_SUPABASE_URL || 'https://YOUR_PROJECT.supabase.co').replace(/\/+$/,'')}/functions/v1/merchant-connect</code><pre>{'POST /functions/v1/merchant-connect\nAuthorization: Bearer sbm_live_YOUR_KEY\nContent-Type: application/json\n\n{\n  "action": "catalog_upsert",\n  "store_id": "YOUR_STORE_UUID",\n  "sku": "RICE-1KG",\n  "name": "Long grain rice",\n  "price": 3500,\n  "pack_quantity": 1,\n  "unit": "kg",\n  "category_slug": "pantry-essentials",\n  "availability": "in_stock",\n  "quantity_available": 120\n}'}</pre><small>Supported actions: catalog_upsert, price_upsert, inventory_upsert, orders_list and order_status_update. New catalogue entries stay unpublished until the merchant reviews them.</small></details>
+          </section></div></div>}
 
         {tab === 'intelligence' && <div className="merchant-view"><div className="merchant-stat-grid"><div><span><Activity size={18}/></span><small>Consent-based events</small><b>{intelligence.reduce((sum,item) => sum + item.event_count,0)}</b><em>Recorded over the last 30 days</em></div><div><span><Users size={18}/></span><small>Unique sessions</small><b>{intelligence.reduce((sum,item) => sum + item.unique_sessions,0)}</b><em>Summed by event and day; not deduplicated across days</em></div><div><span><Package size={18}/></span><small>Products engaged</small><b>{new Set(intelligence.map(item => item.unique_products)).size ? Math.max(...intelligence.map(item => item.unique_products)) : 0}</b><em>Maximum daily distinct products in a grouped event</em></div><div><span><CircleDollarSign size={18}/></span><small>Paid order value</small><b>{formatMoney(totalOrderValue,currency)}</b><em>From recorded paid merchant orders</em></div></div><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Shopper demand signals</h2><p>Aggregated events that have been recorded with the required consent.</p></div><Badge tone="blue">Last 30 days</Badge></div>{intelligence.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Date</th><th>Event</th><th>Events</th><th>Unique sessions</th><th>Distinct products</th></tr></thead><tbody>{intelligence.map((item,index) => <tr key={item.event_day + item.event_name + index}><td>{item.event_day}</td><td>{item.event_name.replaceAll('_',' ')}</td><td>{item.event_count}</td><td>{item.unique_sessions}</td><td>{item.unique_products}</td></tr>)}</tbody></table></div> : <EmptyState icon={BarChart3} title="Waiting for real shopper activity" detail="There are no consented shopper events available for this business yet. We will not fill this page with sample analytics or invented customer behaviour."/>}</section><p className="merchant-muted">These metrics describe recorded events, not guaranteed purchases or customer intent. Purchase conversion will only be reported when verified order and payment records are connected.</p></div>}
 
