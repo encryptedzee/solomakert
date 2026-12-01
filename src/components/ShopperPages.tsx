@@ -22,6 +22,35 @@ const shiftDate = (value: string, days: number) => {
   return localDate(date)
 }
 
+type MeasuredAmount = { value: number; family: 'mass' | 'volume' | 'count' | 'bunch' }
+
+function measureAmount(quantity: number, unit: string, productName = ''): MeasuredAmount | null {
+  const normalized = unit.trim().toLowerCase()
+  if (normalized === 'kg' || normalized === 'kilogram' || normalized === 'kilograms') return { value: quantity * 1000, family: 'mass' }
+  if (normalized === 'g' || normalized === 'gram' || normalized === 'grams') return { value: quantity, family: 'mass' }
+  if (normalized === 'l' || normalized === 'litre' || normalized === 'liter' || normalized === 'litres' || normalized === 'liters') return { value: quantity * 1000, family: 'volume' }
+  if (normalized === 'ml' || normalized === 'millilitre' || normalized === 'milliliter') return { value: quantity, family: 'volume' }
+  if (normalized === 'each' || normalized === 'egg' || normalized === 'eggs' || normalized === 'unit' || normalized === 'units') return { value: quantity, family: 'count' }
+  if (normalized === 'bunch' || normalized === 'bunches') return { value: quantity, family: 'bunch' }
+  if (normalized === 'pack' || normalized === 'packs') return productName.toLowerCase().includes('egg') ? { value: quantity * 6, family: 'count' } : null
+  return null
+}
+
+function productPackAmount(product: Product): MeasuredAmount | null {
+  const unit = product.unit.trim().toLowerCase()
+  const match = unit.match(/^([0-9]+(?:\\.[0-9]+)?)\\s*(kg|g|l|litre|liter|ml|each|unit|units|pack|bunch)$/)
+  if (match) return measureAmount(Number(match[1]), match[2], product.name)
+  if (unit === 'each') return { value: 1, family: 'count' }
+  if (unit === 'bunch') return { value: 1, family: 'bunch' }
+  return null
+}
+
+function packsForRequirement(product: Product, requirement: MeasuredAmount): number | null {
+  const pack = productPackAmount(product)
+  if (!pack || pack.family !== requirement.family || pack.value <= 0) return null
+  return Math.max(1, Math.ceil(requirement.value / pack.value))
+}
+
 type Recipe = {
   id: string
   name: string
@@ -32,10 +61,10 @@ type Recipe = {
   duration: number
 }
 const recipes: Recipe[] = [
-  { id: 'veg-rice', name: 'Vegetable rice', description: 'A simple family rice bowl with fresh vegetables', slot: 'lunch', image: '/approved-assets/meal-planner.webp', duration: 30, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Fresh Tomatoes', quantity: 2, unit: 'each' }, { name: 'Baby spinach', quantity: 1, unit: 'pack' }] },
-  { id: 'tomato-eggs', name: 'Tomato & eggs', description: 'A quick, filling breakfast or light supper', slot: 'breakfast', image: '/approved-assets/product-tomatoes.webp', duration: 15, ingredients: [{ name: 'Farm eggs', quantity: 6, unit: 'eggs' }, { name: 'Fresh Tomatoes', quantity: 3, unit: 'each' }, { name: 'White Bread', quantity: 1, unit: 'loaf' }] },
-  { id: 'milk-oats', name: 'Milk & oats', description: 'A warm breakfast made from everyday staples', slot: 'breakfast', image: '/approved-assets/product-milk.webp', duration: 10, ingredients: [{ name: 'Whole Milk', quantity: 1, unit: 'litre' }, { name: 'Rolled oats', quantity: 0.5, unit: 'kg' }, { name: 'Bananas', quantity: 2, unit: 'each' }] },
-  { id: 'greens-rice', name: 'Rice with greens', description: 'Rice served with a side of leafy greens', slot: 'dinner', image: '/approved-assets/product-bananas.webp', duration: 25, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Baby spinach', quantity: 1, unit: 'pack' }, { name: 'Fresh Tomatoes', quantity: 2, unit: 'each' }] },
+  { id: 'veg-rice', name: 'Vegetable rice', description: 'A simple family rice bowl with fresh vegetables', slot: 'lunch', image: '/approved-assets/meal-planner.webp', duration: 30, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Fresh Tomatoes', quantity: 0.25, unit: 'kg' }, { name: 'Baby spinach', quantity: 100, unit: 'g' }] },
+  { id: 'tomato-eggs', name: 'Tomato & eggs', description: 'A quick, filling breakfast or light supper', slot: 'breakfast', image: '/approved-assets/product-tomatoes.webp', duration: 15, ingredients: [{ name: 'Farm eggs', quantity: 6, unit: 'each' }, { name: 'Fresh Tomatoes', quantity: 0.25, unit: 'kg' }, { name: 'White Bread', quantity: 400, unit: 'g' }] },
+  { id: 'milk-oats', name: 'Milk & oats', description: 'A warm breakfast made from everyday staples', slot: 'breakfast', image: '/approved-assets/product-milk.webp', duration: 10, ingredients: [{ name: 'Whole Milk', quantity: 0.5, unit: 'litre' }, { name: 'Rolled oats', quantity: 250, unit: 'g' }, { name: 'Bananas', quantity: 200, unit: 'g' }] },
+  { id: 'greens-rice', name: 'Rice with greens', description: 'Rice served with a side of leafy greens', slot: 'dinner', image: '/approved-assets/meal-planner.webp', duration: 25, ingredients: [{ name: 'Long grain rice', quantity: 0.5, unit: 'kg' }, { name: 'Baby spinach', quantity: 100, unit: 'g' }, { name: 'Fresh Tomatoes', quantity: 0.2, unit: 'kg' }] },
 ]
 
 type MealInput = {
@@ -110,7 +139,7 @@ export default function ShopperPages(props: Props) {
   const basketProducts = products.filter(product => (basket[product.id] ?? 0) > 0)
   const remaining = budgetTarget - subtotal
   const progress = budgetTarget > 0 ? Math.min(100, subtotal / budgetTarget * 100) : 0
-  const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? plans[0] ?? null
+  const activePlan = plans.find(plan => plan.status !== 'archived' && plan.start_date <= planDate && plan.end_date >= planDate) ?? null
   const selectedMeal = recipes.find(recipe => recipe.id === selectedRecipe) ?? recipes[0]
 
   async function addMealToPlan() {
@@ -147,12 +176,13 @@ export default function ShopperPages(props: Props) {
   }
 
   function addPlanIngredientsToBasket() {
-    const grouped = new Map<string, number>()
+    const requirements = new Map<string, { product: Product; amount: MeasuredAmount }>()
+    const unmatched = new Set<string>()
     for (const meal of allMeals) {
       for (const ingredient of meal.ingredients) {
+        const wanted = ingredient.name.toLowerCase()
         const product = products.find(item => {
           const name = item.name.toLowerCase()
-          const wanted = ingredient.name.toLowerCase()
           return name.includes(wanted) || wanted.includes(name) ||
             (wanted.includes('rice') && name.includes('rice')) ||
             (wanted.includes('tomato') && name.includes('tomato')) ||
@@ -163,19 +193,27 @@ export default function ShopperPages(props: Props) {
             (wanted.includes('bread') && name.includes('bread')) ||
             (wanted.includes('oat') && name.includes('oat'))
         })
-        if (product) grouped.set(product.id, (grouped.get(product.id) ?? 0) + Math.max(1, Math.ceil(ingredient.quantity)))
+        if (!product) { unmatched.add(ingredient.name); continue }
+        const amount = measureAmount(ingredient.quantity, ingredient.unit, product.name)
+        const pack = productPackAmount(product)
+        if (!amount || !pack || amount.family !== pack.family) { unmatched.add(ingredient.name); continue }
+        const existing = requirements.get(product.id)
+        requirements.set(product.id, { product, amount: { value: (existing?.amount.value ?? 0) + amount.value, family: amount.family } })
       }
     }
-    if (!grouped.size) {
-      setPlanMessage('Your planned ingredients do not match products in the current catalogue yet.')
+    const packTotals = Array.from(requirements.values()).map(row => ({
+      product: row.product,
+      packs: packsForRequirement(row.product, row.amount),
+    })).filter((row): row is { product: Product; packs: number } => row.packs !== null)
+    if (!packTotals.length) {
+      setPlanMessage('No ingredients could be matched safely to pack sizes in the current catalogue. Review the ingredient list and catalogue units.')
       return
     }
-    grouped.forEach((quantity, id) => props.onQuantity(id, quantity))
-    setPlanMessage(`Added ${grouped.size} matched ingredient products to your basket. Review quantities before shopping.`)
+    for (const row of packTotals) props.onQuantity(row.product.id, row.packs)
+    const unmatchedText = unmatched.size ? ` ${unmatched.size} ingredient(s) still need manual review.` : ''
+    setPlanMessage(`Consolidated ${allMeals.length} meal(s) into ${packTotals.length} product line(s), rounding up to whole packs.${unmatchedText} Review the basket quantities before shopping.`)
     props.onChangePage('basket')
-  }
-
-  if (page === 'shop') {
+  }  if (page === 'shop') {
     return <section className="shopper-workspace">
       <PageHeading eyebrow="THE SHOP" title="Find your everyday essentials" description="Browse the available catalogue, check pack sizes and build your basket." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>}/>
       <div className="workspace-filter-row">{props.categories.map(option => <button key={option} onClick={() => props.onCategory(option)} className={props.category===option?'workspace-filter-chip active':'workspace-filter-chip'}>{option}</button>)}</div>
@@ -193,7 +231,7 @@ export default function ShopperPages(props: Props) {
           <div className="workspace-plan-fields"><label className="workspace-field">Meal date<input type="date" value={planDate} onChange={event => setPlanDate(event.target.value)}/></label><label className="workspace-field">Meal type<select value={planSlot} onChange={event => setPlanSlot(event.target.value as PlannedMealRecord['meal_slot'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option></select></label></div>
           <label className="workspace-field">How many people?<select value={servings} onChange={event => setServings(Number(event.target.value))}>{Array.from({length:12},(_,index)=>index+1).map(size=><option value={size} key={size}>{size} {size===1?'person':'people'}</option>)}</select></label>
           <div className="workspace-recipe-label">Choose a starting meal</div>
-          <div className="workspace-recipe-picker">{recipes.map(recipe=><button key={recipe.id} onClick={() => {setSelectedRecipe(recipe.id);setPlanSlot(recipe.slot)}} className={selectedRecipe===recipe.id?'workspace-recipe-option selected':'workspace-recipe-option'}><img src={recipe.image} alt="" loading="lazy"/><span><b>{recipe.name}</b><small><Clock3 size={12}/> {recipe.duration} min · {recipe.slot}</small></span>{selectedRecipe===recipe.id?<Check size={17}/>:<ChevronRight size={16}/>}</button>)}</div>
+          <div className="workspace-recipe-picker">{recipes.map(recipe=><button key={recipe.id} onClick={() => {setSelectedRecipe(recipe.id);setPlanSlot(recipe.slot)}} className={selectedRecipe===recipe.id?'workspace-recipe-option selected':'workspace-recipe-option'}><img src={recipe.image} alt="" loading="lazy"/><span><b>{recipe.name}</b><small><Clock3 size={12}/> {recipe.duration} min · {recipe.slot}</small><small className="workspace-recipe-description">{recipe.description}</small></span>{selectedRecipe===recipe.id?<Check size={17}/>:<ChevronRight size={16}/>}</button>)}</div>
           <div className="workspace-selected-ingredients"><b>Ingredients in this meal</b>{selectedMeal.ingredients.map(item=><div key={item.name}><span>{item.name}</span><small>{item.quantity} {item.unit}</small></div>)}</div>
           <button className="workspace-primary-button" disabled={savingMeal} onClick={addMealToPlan}>{savingMeal?'Saving meal…':signedIn?'Add meal to my plan':'Add to this browser plan'} <ArrowRight size={16}/></button>
           {!signedIn&&<p className="workspace-subnote">Your guest plan stays in this browser. Sign in to save meal plans to your household account.</p>}
