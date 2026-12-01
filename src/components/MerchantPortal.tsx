@@ -58,6 +58,13 @@ const formatMoney = (amount: number | null | undefined, currency = 'TZS') =>
   new Intl.NumberFormat('en-TZ', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(amount || 0))
 const toSlug = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+const selectedOptionNames = (snapshot: Json): string[] => {
+  if (!Array.isArray(snapshot)) return []
+  return snapshot.flatMap(entry => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return []
+    return typeof entry.name === 'string' ? [entry.name] : []
+  })
+}
 const listingCategory = (attributes: Json): string => {
   if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) return ''
   const value = attributes.category_label
@@ -1072,7 +1079,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         {tab === 'orders' && <div className="merchant-view"><div className="merchant-toolbar"><div><b>{orders.length} orders</b><span>Orders are visible only to your authorised business team.</span></div><select value={selectedStoreId} onChange={event => setSelectedStoreId(event.target.value)}><option value="">All locations</option>{stores.map(store => <option key={store.id} value={store.id}>{store.name}</option>)}</select></div>
           <section className="merchant-panel">{orders.filter(order => !selectedStoreId || order.store_id === selectedStoreId).length ? <div className="merchant-order-list">{orders.filter(order => !selectedStoreId || order.store_id === selectedStoreId).map(order => <article className="merchant-order-card" key={order.id}>
             <div className="merchant-order-heading"><div><span className="merchant-eyebrow">{order.fulfillment_type.toUpperCase()} · {new Date(order.created_at).toLocaleString()}</span><h2>{order.order_code}</h2></div><div><Badge tone={order.payment_status === 'paid' ? 'green' : order.payment_status === 'failed' ? 'red' : 'amber'}>{order.payment_status.replaceAll('_',' ')}</Badge><Badge tone="blue">{order.status.replaceAll('_',' ')}</Badge></div></div>
-            <div className="merchant-order-lines">{order.items.map(item => <div key={item.id}><span>{item.quantity} × {item.product_name_snapshot}</span><b>{formatMoney(item.line_total,order.currency_code)}</b></div>)}</div>
+            <div className="merchant-order-lines">{order.items.map(item => {const options=selectedOptionNames(item.selected_options_snapshot);return <div key={item.id}><span>{item.quantity} × {item.product_name_snapshot}{options.length>0&&<small className="merchant-order-option-names">{options.join(', ')}</small>}</span><b>{formatMoney(item.line_total,order.currency_code)}</b></div>})}</div>
             <div className="merchant-order-footer"><div><small>{stores.find(store => store.id === order.store_id)?.name ?? 'Store'}</small><b>{formatMoney(order.total_amount ?? order.subtotal,order.currency_code)}</b></div>
               <div className="merchant-order-actions">
                 {order.status === 'submitted' && <><button className="merchant-secondary danger" onClick={() => void updateOrder(order,'rejected')}>Decline</button><button className="merchant-primary" disabled={order.payment_status !== 'paid'} onClick={() => void updateOrder(order,'accepted')}>Accept order <ArrowRight size={14}/></button></>}
