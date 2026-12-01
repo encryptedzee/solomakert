@@ -59,3 +59,51 @@ export function writeBasketSnapshot(snapshot: BasketSnapshot): void {
     // Storage can be unavailable or full; the in-memory basket remains usable.
   }
 }
+
+
+const STORE_STORAGE_KEY = 'solo-basket:store-baskets:v1'
+
+export type StoreBasketSnapshot = {
+  ownerUserId: string | null
+  baskets: Record<string, BasketQuantities>
+}
+
+function isStoreKey(value: string): boolean {
+  return value === '__sample__' || /^[0-9a-f-]{36}$/i.test(value)
+}
+
+export function readStoreBasketSnapshot(): StoreBasketSnapshot | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(STORE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!isRecord(parsed) || !isRecord(parsed.baskets)) return null
+    const ownerUserId = parsed.ownerUserId
+    if (ownerUserId !== null && typeof ownerUserId !== 'string') return null
+    const baskets: Record<string, BasketQuantities> = {}
+    for (const [storeId, value] of Object.entries(parsed.baskets)) {
+      if (!isStoreKey(storeId) || !isRecord(value)) continue
+      const basket: BasketQuantities = {}
+      for (const [rawKey, quantity] of Object.entries(value)) {
+        const key = /^\\d+$/.test(rawKey) ? `demo:${rawKey}` : rawKey
+        if (isProductKey(key) && Number.isSafeInteger(quantity) && Number(quantity) > 0) {
+          basket[key] = Math.min(Number(quantity), 99)
+        }
+      }
+      if (Object.keys(basket).length) baskets[storeId] = basket
+    }
+    return { ownerUserId, baskets }
+  } catch {
+    return null
+  }
+}
+
+export function writeStoreBasketSnapshot(snapshot: StoreBasketSnapshot): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(snapshot))
+  } catch {
+    // Store baskets remain available in memory when browser storage is unavailable.
+  }
+}
