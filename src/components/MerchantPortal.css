@@ -266,3 +266,24 @@
 @media(max-width:620px){.merchant-api-key-form{align-items:stretch;flex-direction:column}.merchant-api-key-form .merchant-primary{width:100%}.merchant-api-key-list article{align-items:flex-start;flex-wrap:wrap}.merchant-api-key-list article>div{flex-basis:100%}.merchant-issued-key>button{width:100%;justify-content:center}}
 
 .merchant-order-option-names{display:block;margin-top:4px;color:#839087;font-size:10px;line-height:1.4;font-weight:500}
+
+
+.merchant-driver-notifications{margin:18px 0 20px;padding:16px 18px;border:1px solid #e3ebe4;border-radius:13px;background:#fff}
+.merchant-driver-notifications-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.merchant-driver-notifications-head h2{margin:4px 0 0;font:750 15px Manrope;color:#304536}
+.merchant-driver-notifications-head>span{padding:5px 8px;border-radius:20px;background:#f0f5ef;color:#56765b;font-size:9px;font-weight:750}
+.merchant-driver-notification-list{display:flex;flex-direction:column}
+.merchant-driver-notification{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #edf1ed}
+.merchant-driver-notification.unread{border-left:3px solid #4a8b5a;padding-left:10px;background:linear-gradient(90deg,#f4f8f3,transparent)}
+.merchant-driver-notification>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.merchant-driver-notification b{font-size:11px;color:#354b3b}
+.merchant-driver-notification p{margin:0;color:#718075;font-size:10px;line-height:1.5}
+.merchant-driver-notification small{color:#98a39a;font-size:8px}
+.merchant-driver-notification>button{flex:0 0 auto;border:1px solid #e0e9e0;border-radius:7px;background:#fff;color:#4c7554;padding:6px 8px;font-size:8px;font-weight:750}
+.merchant-driver-notification>button:disabled{opacity:.5;cursor:wait}
+.merchant-driver-notifications-empty{margin:0;padding:14px 0 4px;color:#8b978d;font-size:10px}
+@media(max-width:600px){
+  .merchant-driver-notifications{padding:13px}
+  .merchant-driver-notification{gap:8px}
+  .merchant-driver-notification>button{padding:6px}
+}
