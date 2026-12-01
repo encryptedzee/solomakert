@@ -719,7 +719,6 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   }
 
   useEffect(() => { if (tab === 'recipes') void loadRecipes() }, [tab, retailer?.id])
-  useEffect(() => { if (tab === 'integrations' && canManageIntegrations) void loadApiKeys() }, [tab, retailer?.id, canManageIntegrations, loadApiKeys])
   async function publishRecipe(recipe: Database['public']['Tables']['recipes']['Row']) {
     if (!supabase || !retailer || retailer.status !== 'active') return
     const { error } = await supabase.from('recipes').update({ status: recipe.status === 'published' ? 'draft' : 'published' }).eq('id', recipe.id).eq('retailer_id', retailer.id)
@@ -797,6 +796,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       setMessage('Clipboard access was blocked. Select and copy the key manually.')
     }
   }
+
+  useEffect(() => { if (tab === 'integrations' && canManageIntegrations) void loadApiKeys() }, [tab, retailer?.id, canManageIntegrations, loadApiKeys])
 
   async function requestIntegration(provider: string) {
     if (!supabase || !retailer) return
