@@ -6,7 +6,6 @@ set search_path = ''
 as $function$
 declare
   v_order record;
-  v_driver_name text;
 begin
   if old.assigned_driver_user_id is not distinct from new.assigned_driver_user_id then
     return new;
@@ -37,8 +36,6 @@ begin
   end if;
 
   if new.assigned_driver_user_id is not null then
-    v_driver_name := coalesce(nullif(trim(new.assigned_driver_name), ''), 'your assigned driver');
-
     insert into public.user_notifications (
       user_id, retailer_id, order_id, notification_type, title, body
     )
