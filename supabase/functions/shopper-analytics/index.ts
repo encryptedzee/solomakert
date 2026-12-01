@@ -36,7 +36,7 @@ Deno.serve(async (req: Request) => {
     .eq("id", auth.user.id)
     .maybeSingle();
   if (profileError) return reply(500, { error: "Could not verify your privacy preference." });
-  if (profile?.shopper_analytics_consent !== true) return reply(204, { accepted: false });
+  if (profile?.shopper_analytics_consent !== true) return reply(200, { accepted: false, reason: "consent_not_granted" });
 
   let input: Record<string, unknown>;
   try {
@@ -69,6 +69,8 @@ Deno.serve(async (req: Request) => {
       .select("store_id")
       .eq("retailer_product_id", retailerProductId)
       .eq("store_id", storeId)
+      .lte("valid_from", new Date().toISOString())
+      .or("valid_until.is.null,valid_until.gt."+new Date().toISOString())
       .maybeSingle();
     if (priceError) return reply(500, { error: "Could not validate the store listing." });
     if (!price) return reply(400, { error: "This product is not listed at the selected store." });
