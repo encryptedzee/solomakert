@@ -272,11 +272,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const paymentOptions = requestedMethod === "mobile_money" ? "mobilemoneytanzania" : "card";
+    const redirectUrl = new URL(FLW_REDIRECT_URL);
+    redirectUrl.searchParams.set("solo_checkout_id", checkout.id);
+    redirectUrl.searchParams.set("solo_payment_intent_id", intent.id);
     const providerPayload = {
       tx_ref: intent.id,
       amount: paymentAmount,
       currency: "TZS",
-      redirect_url: FLW_REDIRECT_URL,
+      redirect_url: redirectUrl.toString(),
       payment_options: paymentOptions,
       customer: {
         email: auth.user.email,
