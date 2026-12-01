@@ -264,3 +264,5 @@
 .merchant-api-docs pre{overflow:auto;max-width:100%;padding:11px;border-radius:8px;background:#192f24;color:#e2eee5;font-size:9px;line-height:1.55;white-space:pre-wrap}
 .merchant-api-docs>small{font-size:8px;color:#849188;line-height:1.5;display:block}
 @media(max-width:620px){.merchant-api-key-form{align-items:stretch;flex-direction:column}.merchant-api-key-form .merchant-primary{width:100%}.merchant-api-key-list article{align-items:flex-start;flex-wrap:wrap}.merchant-api-key-list article>div{flex-basis:100%}.merchant-issued-key>button{width:100%;justify-content:center}}
+
+.merchant-order-option-names{display:block;margin-top:4px;color:#839087;font-size:10px;line-height:1.4;font-weight:500}
