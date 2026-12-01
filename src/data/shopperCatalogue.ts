@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { Product } from './catalogue'
+import type { Product, ProductOptionGroup } from './catalogue'
 
 type LiveRow = {
   id: string
@@ -8,6 +8,23 @@ type LiveRow = {
   display_name: string | null
   pack_quantity: number
   pack_unit: string
+  listing_type: string
+  retailer_product_option_groups?: Array<{
+    id: string
+    name: string
+    selection_type: string
+    minimum_selected: number
+    maximum_selected: number
+    is_required: boolean
+    sort_order: number
+    retailer_product_options?: Array<{
+      id: string
+      name: string
+      price_delta: number
+      is_available: boolean
+      sort_order: number
+    }> | null
+  }> | null
   metadata: Record<string, unknown>
   product_catalog: {
     id: string
@@ -64,7 +81,7 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
 
   const { data, error } = await supabase
     .from('retailer_products')
-    .select('id, retailer_id, product_id, display_name, pack_quantity, pack_unit, metadata, product_catalog!inner(id, name, brand, description, base_unit, category_id, product_categories(name)), retailers!inner(name, status), store_prices!inner(id, store_id, unit_price, currency_code, valid_from, valid_until, stores!inner(id, name, status, delivery_enabled, pickup_enabled, default_delivery_fee, minimum_order_amount, city, address_line, latitude, longitude))')
+    .select('id, retailer_id, product_id, display_name, pack_quantity, pack_unit, listing_type, metadata, retailer_product_option_groups(id,name,selection_type,minimum_selected,maximum_selected,is_required,sort_order,retailer_product_options(id,name,price_delta,is_available,sort_order)), product_catalog!inner(id, name, brand, description, base_unit, category_id, product_categories(name)), retailers!inner(name, status), store_prices!inner(id, store_id, unit_price, currency_code, valid_from, valid_until, stores!inner(id, name, status, delivery_enabled, pickup_enabled, default_delivery_fee, minimum_order_amount, city, address_line, latitude, longitude))')
     .eq('is_active', true)
     .eq('is_published', true)
     .eq('product_catalog.is_active', true)
@@ -129,6 +146,27 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
         image: metadataImage ?? categoryImage(category),
         searchTerms: [unknownRow.product_catalog.name, unknownRow.product_catalog.brand ?? ''].filter(Boolean),
         priceSource: 'retailer',
+        listingType: unknownRow.listing_type,
+        optionGroups: (unknownRow.retailer_product_option_groups ?? [])
+          .map(group => ({
+            id: group.id,
+            name: group.name,
+            selectionType: group.selection_type === 'multiple' ? 'multiple' as const : 'single' as const,
+            minimumSelected: group.minimum_selected,
+            maximumSelected: group.maximum_selected,
+            isRequired: group.is_required,
+            sortOrder: group.sort_order,
+            options: (group.retailer_product_options ?? [])
+              .map(option => ({
+                id: option.id,
+                name: option.name,
+                priceDelta: Number(option.price_delta),
+                isAvailable: option.is_available,
+                sortOrder: option.sort_order,
+              }))
+              .sort((a,b) => a.sortOrder-b.sortOrder),
+          }))
+          .sort((a,b) => a.sortOrder-b.sortOrder) as ProductOptionGroup[],
         unitPriceLabel,
       }
       // A product may have price rows at multiple stores. This map is scoped
