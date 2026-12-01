@@ -165,6 +165,24 @@ alter table public.delivery_jobs enable row level security;
 alter table public.delivery_location_updates enable row level security;
 alter table public.merchant_subscriptions enable row level security;
 
+-- A delivery driver's read permission is intentionally a narrow helper used by
+-- order RLS. It exposes no location or customer data by itself.
+create or replace function private.is_assigned_delivery_driver(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select exists (
+    select 1 from public.delivery_jobs d
+    where d.order_id = p_order_id
+      and d.assigned_driver_user_id = (select auth.uid())
+  );
+$;
+revoke all on function private.is_assigned_delivery_driver(uuid) from public, anon;
+grant execute on function private.is_assigned_delivery_driver(uuid) to authenticated;
+
 drop policy if exists merchant_orders_select_authorized on public.merchant_orders;
 create policy merchant_orders_select_authorized
 on public.merchant_orders for select to authenticated
@@ -263,24 +281,6 @@ with check (
   private.has_retailer_role(retailer_id, array['owner','admin','manager','catalog_manager'])
 );
 grant update on public.catalog_import_jobs to authenticated;
-
--- A delivery driver's read permission is intentionally a narrow helper used by
--- order RLS. It exposes no location or customer data by itself.
-create or replace function private.is_assigned_delivery_driver(p_order_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.delivery_jobs d
-    where d.order_id = p_order_id
-      and d.assigned_driver_user_id = (select auth.uid())
-  );
-$$;
-revoke all on function private.is_assigned_delivery_driver(uuid) from public, anon;
-grant execute on function private.is_assigned_delivery_driver(uuid) to authenticated;
 
 -- Create an order from one retailer basket using current published prices.
 -- Sample/demo basket lines are deliberately rejected.
