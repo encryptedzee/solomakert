@@ -226,7 +226,7 @@ export default function ShopperPages(props: Props) {
         meal_slot: planSlot,
         title: selectedMeal.name,
         servings,
-        ingredients: selectedMeal.ingredients.map(ingredient => ({ name: ingredient.name, quantity: ingredient.quantity * servings / Math.max(1, selectedMeal.baseServings), unit: ingredient.unit, ...(ingredient.productId ? { product_id: ingredient.productId } : {}) })),
+        ingredients: selectedMeal.ingredients.map(ingredient => ({ name: ingredient.name, quantity: ingredient.quantity * servings / Math.max(1, selectedMeal.baseServings), unit: ingredient.unit, ...(ingredient.productId ? { product_id: ingredient.productId } : {}), ...(ingredient.isOptional ? { is_optional: true } : {}) })),
       })
       setPlanMessage(`${selectedMeal.name} added to ${plan.title}.`)
     } catch (error) {
@@ -251,8 +251,9 @@ export default function ShopperPages(props: Props) {
     for (const meal of allMeals) {
       for (const ingredient of meal.ingredients) {
         const wanted = ingredient.name.toLowerCase()
-        if (ingredient.isOptional) continue
-        const product = products.find(item => (ingredient.productId && item.productId === ingredient.productId) || (
+        if (ingredient.is_optional) continue
+        const product = products.find(item => {
+          if (ingredient.product_id && item.productId === ingredient.product_id) return true
           const name = item.name.toLowerCase()
           return name.includes(wanted) || wanted.includes(name) ||
             (wanted.includes('rice') && name.includes('rice')) ||
@@ -263,7 +264,7 @@ export default function ShopperPages(props: Props) {
             (wanted.includes('egg') && name.includes('egg')) ||
             (wanted.includes('bread') && name.includes('bread')) ||
             (wanted.includes('oat') && name.includes('oat'))
-        )})
+        })
         if (!product) { unmatched.add(ingredient.name); continue }
         const amount = measureAmount(ingredient.quantity, ingredient.unit, product.name)
         const pack = productPackAmount(product)
@@ -302,8 +303,12 @@ export default function ShopperPages(props: Props) {
           <div className="workspace-plan-fields"><label className="workspace-field">Meal date<input type="date" value={planDate} onChange={event => setPlanDate(event.target.value)}/></label><label className="workspace-field">Meal type<select value={planSlot} onChange={event => setPlanSlot(event.target.value as PlannedMealRecord['meal_slot'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option></select></label></div>
           <label className="workspace-field">How many people?<select value={servings} onChange={event => setServings(Number(event.target.value))}>{Array.from({length:12},(_,index)=>index+1).map(size=><option value={size} key={size}>{size} {size===1?'person':'people'}</option>)}</select></label>
           <div className="workspace-recipe-label">Choose a starting meal</div>
-          <div className="workspace-recipe-picker">{recipes.map(recipe=><button key={recipe.id} onClick={() => {setSelectedRecipe(recipe.id);setPlanSlot(recipe.slot)}} className={selectedRecipe===recipe.id?'workspace-recipe-option selected':'workspace-recipe-option'}><img src={recipe.image} alt="" loading="lazy"/><span><b>{recipe.name}</b><small><Clock3 size={12}/> {recipe.duration} min · {recipe.slot}</small><small className="workspace-recipe-description">{recipe.description}</small></span>{selectedRecipe===recipe.id?<Check size={17}/>:<ChevronRight size={16}/>}</button>)}</div>
-          <div className="workspace-selected-ingredients"><b>Ingredients in this meal</b>{selectedMeal.ingredients.map(item=><div key={item.name}><span>{item.name}</span><small>{item.quantity} {item.unit}</small></div>)}</div>
+          {recipesLoading && <p className="workspace-feedback" role="status">Loading published merchant recipes…</p>}
+          {recipesError && <p className="workspace-feedback" role="status">Published recipes could not be loaded: {recipesError}</p>}
+          {!merchantRecipes.length && !recipesLoading && <p className="workspace-subnote">These are demonstration recipes for planning practice. Connected businesses’ published recipes will appear here when available.</p>}
+          <div className="workspace-recipe-picker">{recipes.map(recipe=><button key={recipe.id} onClick={() => {setSelectedRecipe(recipe.id);setPlanSlot(recipe.slot)}} className={selectedRecipe===recipe.id?'workspace-recipe-option selected':'workspace-recipe-option'}><img src={recipe.image} alt="" loading="lazy"/><span><b>{recipe.name}</b><small><Clock3 size={12}/> {recipe.duration>0?recipe.duration+' min':'Preparation time not supplied'} · {recipe.slot}</small><small className="workspace-recipe-description">{recipe.description}</small><small className="workspace-recipe-description">{recipe.source==='merchant'?'Published by a connected business':'Demonstration recipe'}</small></span>{selectedRecipe===recipe.id?<Check size={17}/>:<ChevronRight size={16}/>}</button>)}</div>
+          <div className="workspace-selected-ingredients"><b>Ingredients in this meal · {selectedMeal.baseServings} base servings</b>{selectedMeal.ingredients.map(item=><div key={item.name}><span>{item.name}{item.isOptional?' · optional':''}</span><small>{item.quantity} {item.unit}</small></div>)}</div>
+          {selectedMeal.instructions.length>0 && <div className="workspace-selected-ingredients"><b>Cooking instructions</b>{selectedMeal.instructions.map((instruction,index)=><div key={index}><span>{index+1}. {instruction}</span></div>)}</div>}
           <button className="workspace-primary-button" disabled={savingMeal} onClick={addMealToPlan}>{savingMeal?'Saving meal…':signedIn?'Add meal to my plan':'Add to this browser plan'} <ArrowRight size={16}/></button>
           {!signedIn&&<p className="workspace-subnote">Your guest plan stays in this browser. Sign in to save meal plans to your household account.</p>}
           {planMessage&&<p className="workspace-feedback" role="status">{planMessage}</p>}
