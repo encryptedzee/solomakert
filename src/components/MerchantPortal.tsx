@@ -654,8 +654,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         description: recipeDescription.trim() || null,
         meal_type: recipeType,
         default_servings: servings,
-        instructions: instructions as unknown as Json,
-        image_urls: imageUrls as unknown as Json,
+        instructions: instructions as unknown as NonNullable<Json>,
+        image_urls: imageUrls as unknown as NonNullable<Json>,
         status: 'draft',
       }).select('id').single()
       if (error || !createdRecipe) throw error ?? new Error('Recipe could not be saved.')
