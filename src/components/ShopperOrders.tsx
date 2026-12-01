@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Bell, Check, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import './MarketplaceOrders.css'
 import type { Database, Json } from '../lib/database.types'
 
 type Order = Database['public']['Tables']['merchant_orders']['Row']
