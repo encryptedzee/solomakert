@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
-  Minus, Plus, Search, ShoppingBasket, Trash2,
+  Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
   Wallet, Heart, ChevronRight, LogOut, ChefHat,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
