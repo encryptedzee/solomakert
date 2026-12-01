@@ -753,7 +753,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (!supabase || !retailer || !session) return
     setRecipeBusy(true)
     try {
-      const parsedIngredients = recipeIngredientsText.split('\n').map((line,index) => {
+      const parsedIngredients = recipeIngredientsText.split('\n').filter(line => line.trim().length > 0).map((line,index) => {
         const [name,quantityText,unit,productId] = line.split('|').map(value => value.trim())
         return { ingredient_name: name, quantity: Number(quantityText), unit, sort_order: index, ...(productId ? { product_id: productId } : {}) }
       }).filter(item => item.ingredient_name.length > 0 || Number.isFinite(item.quantity) || Boolean(item.unit))
