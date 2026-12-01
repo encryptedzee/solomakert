@@ -2310,6 +2310,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_merchant_recipe_with_ingredients: {
+        Args: { p_ingredients: Json; p_recipe: Json; p_retailer_id: string }
+        Returns: string
+      }
       assign_merchant_delivery_driver: {
         Args: {
           p_driver_name: string
