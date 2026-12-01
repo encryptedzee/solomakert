@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
+import { ArrowRight, Bell, Check, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Database, Json } from '../lib/database.types'
 
@@ -33,14 +33,21 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
   const [busyOrder, setBusyOrder] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [notifications, setNotifications] = useState<Array<{id:string;title:string;body:string;created_at:string;read_at:string|null;notification_type:string}>>([])
+  const [notificationBusy, setNotificationBusy] = useState(false)
   const previousStatuses = useRef(new Map<string,string>())
 
   const loadOrders = useCallback(async (quiet = false) => {
-    if (!supabase || !signedIn || !householdId) { setOrders([]); setLoading(false); return }
+    if (!supabase || !signedIn || !householdId) { setOrders([]); setNotifications([]); setLoading(false); return }
     if (quiet) setRefreshing(true); else setLoading(true)
     try {
-      const { data: orderRows, error } = await supabase.from('merchant_orders').select('*').eq('household_id',householdId).order('created_at',{ascending:false}).limit(100)
+      const [{ data: orderRows, error }, { data: authData }] = await Promise.all([supabase.from('merchant_orders').select('*').eq('household_id',householdId).order('created_at',{ascending:false}).limit(100), supabase.auth.getUser()])
       if (error) throw error
+      if (authData.user) {
+        const { data: notificationRows, error: notificationError } = await (supabase as any).from('user_notifications').select('id,title,body,created_at,read_at,notification_type').eq('user_id',authData.user.id).order('created_at',{ascending:false}).limit(20)
+        if (notificationError) throw notificationError
+        setNotifications(notificationRows ?? [])
+      }
       const ids = (orderRows ?? []).map(order => order.id)
       if (!ids.length) { setOrders([]); return }
       const [itemResult,eventResult,deliveryResult] = await Promise.all([
@@ -78,9 +85,21 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
     const channel = supabase.channel('shopper-orders-'+householdId)
       .on('postgres_changes',{event:'*',schema:'public',table:'merchant_orders',filter:'household_id=eq.'+householdId},()=>{void loadOrders(true)})
       .on('postgres_changes',{event:'*',schema:'public',table:'delivery_jobs'},()=>{void loadOrders(true)})
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'user_notifications'},()=>{void loadOrders(true)})
       .subscribe()
     return () => { if (supabase) void supabase.removeChannel(channel) }
   },[householdId,loadOrders])
+
+  async function markNotificationRead(id: string) {
+    if (!supabase) return
+    setNotificationBusy(true)
+    try {
+      const { error } = await (supabase as any).from('user_notifications').update({read_at:new Date().toISOString()}).eq('id',id)
+      if (error) throw error
+      setNotifications(current=>current.map(item=>item.id===id?{...item,read_at:new Date().toISOString()}:item))
+    } catch (error) { setMessage(error instanceof Error?error.message:'Could not update notification.') }
+    finally { setNotificationBusy(false) }
+  }
 
   async function confirmReceipt(order: OrderView) {
     if (!supabase) return
@@ -100,6 +119,7 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
 
   return <section className="shopper-workspace">
     <div className="orders-page-heading"><div><span className="workspace-eyebrow">YOUR PURCHASES</span><h1>My orders</h1><p>Follow each merchant order from payment confirmation to delivery.</p></div><button className="workspace-outline-button" disabled={refreshing} onClick={()=>void loadOrders(true)}><RefreshCw size={15}/> Refresh</button></div>
+    <section className="orders-notifications"><div className="orders-notifications-head"><div><span className="workspace-eyebrow">UPDATES</span><h2><Bell size={17}/> Notifications</h2></div><span>{notifications.filter(item=>!item.read_at).length} unread</span></div>{notifications.length ? notifications.map(item=><article className={'orders-notification '+(!item.read_at?'unread':'')} key={item.id}><div><b>{item.title}</b><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString('en-TZ',{dateStyle:'medium',timeStyle:'short'})}</small></div>{!item.read_at&&<button disabled={notificationBusy} onClick={()=>void markNotificationRead(item.id)}>Mark read</button>}</article>) : <p className="orders-notifications-empty">Order and delivery updates will appear here.</p>}</section>
     {message && <div className="orders-feedback" role="status">{message}<button onClick={()=>setMessage('')}><X size={14}/></button></div>}
     {loading ? <div className="workspace-empty"><span className="orders-spinner"/><b>Loading your orders…</b></div> :
       orders.length ? <div className="shopper-orders-list">{orders.map(order => {
