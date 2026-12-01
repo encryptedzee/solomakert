@@ -95,9 +95,9 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
       const packUnit = unknownRow.pack_unit.trim().toLowerCase()
       const packLabel = `${Number.isInteger(pack) ? pack : pack.toFixed(2)} ${unknownRow.pack_unit}`
       const unitPriceLabel = packUnit === 'g' || packUnit === 'kg'
-        ? `${(Number(price.unit_price) / (packUnit === 'g' ? pack / 1000 : pack)).toLocaleString('en-TZ', { maximumFractionDigits: 0 })} TZS / kg`
+        ? `${(Number(price.unit_price) / (packUnit === 'g' ? pack / 1000 : pack)).toLocaleString('en-TZ', { maximumFractionDigits: 0 })} ${price.currency_code} / kg`
         : packUnit === 'ml' || packUnit === 'l'
-          ? `${(Number(price.unit_price) / (packUnit === 'ml' ? pack / 1000 : pack)).toLocaleString('en-TZ', { maximumFractionDigits: 0 })} TZS / litre`
+          ? `${(Number(price.unit_price) / (packUnit === 'ml' ? pack / 1000 : pack)).toLocaleString('en-TZ', { maximumFractionDigits: 0 })} ${price.currency_code} / litre`
           : undefined
       const product: Product = {
         id,
