@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import './MerchantPortal.css'
 import {
-  Activity, ArrowLeft, ArrowRight, BadgeCheck, BarChart3, Bell, Boxes,
+  Activity, ArrowLeft, ArrowRight, BarChart3, Boxes,
   Building2, Check, ChevronDown, CircleDollarSign, Clock3, CreditCard,
   ExternalLink, FileSpreadsheet, Globe2, HeartHandshake, LayoutDashboard,
-  Link2, LogOut, MapPin, Menu, Package, Plus, RefreshCw, Search, Settings,
+  Link2, LogOut, MapPin, Package, Plus, RefreshCw, Settings,
   ShieldCheck, ShoppingBag, Store, Truck, Utensils, Users, Wallet, X,
 } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
@@ -54,6 +55,11 @@ const formatMoney = (amount: number | null | undefined, currency = 'TZS') =>
   new Intl.NumberFormat('en-TZ', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(amount || 0))
 const toSlug = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+const listingCategory = (attributes: Json): string => {
+  if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) return ''
+  const value = attributes.category_label
+  return typeof value === 'string' ? value : ''
+}
 const shortId = (value: string) => value.length > 13 ? value.slice(0, 8) + '…' + value.slice(-4) : value
 
 function Badge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'green' | 'amber' | 'red' | 'blue' }) {
@@ -163,7 +169,7 @@ function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; st
         processed += 1
       }
       await supabase.from('catalog_import_jobs').update({
-        status: 'completed',
+        status: failures.length ? 'completed_with_errors' : 'completed',
         processed_rows: processed,
         failed_rows: failures.length,
         error_summary: failures.slice(0, 8).join('\n') || null,
@@ -647,13 +653,6 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
 
   useEffect(() => { if (tab === 'driver') void loadDriverJobs() }, [tab, loadDriverJobs])
 
-  async function confirmReceived(orderId: string) {
-    if (!supabase) return
-    const { error } = await supabase.rpc('confirm_shopper_delivery_received', { p_order_id: orderId })
-    if (error) setMessage(error.message)
-    else { setMessage('Receipt confirmed. Thank you.'); await loadData(true) }
-  }
-
   const selectedProductCount = products.length
   const activeIntegrationCount = integrations.filter(item => item.status === 'connected' || item.status === 'active').length
   const currency = currentStore?.currency_code ?? 'TZS'
@@ -701,9 +700,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   </div>
 
   const isDriverView = tab === 'driver' || window.location.pathname === '/driver'
-  const isOwnerOrAdmin = role === 'owner' || role === 'admin'
   const canManageCatalogue = ['owner','admin','manager','catalog_manager'].includes(role ?? '')
-  const canManageOrders = ['owner','admin','manager','order_manager','delivery_manager'].includes(role ?? '')
   const canViewInsights = ['owner','admin','manager','analyst'].includes(role ?? '')
   const pageTitle = isDriverView ? 'Driver workspace' : nav.find(item => item.id === tab)?.label ?? 'Overview'
 
@@ -814,7 +811,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
           </form>}
         </section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Bulk catalogue upload</h2><p>Bring your first product list into your workspace.</p></div></div>{currentStore ? <CsvImport retailerId={retailer.id} storeId={currentStore.id} onImported={() => void loadData(true)}/> : <p className="merchant-muted">Add a location to enable CSV import.</p>}</section></div>
           <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Products and listings</h2><p>{products.length} listings across your business</p></div><select value={selectedStoreId} onChange={event => setSelectedStoreId(event.target.value)}><option value="">All locations</option>{stores.map(store => <option key={store.id} value={store.id}>{store.name}</option>)}</select></div>
-            {products.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Listing</th><th>SKU</th><th>Type</th><th>Price</th><th>Visibility</th><th></th></tr></thead><tbody>{products.map(product => <tr key={product.id}><td><div className="merchant-product-cell"><span>{product.catalog?.name?.slice(0,1) ?? 'P'}</span><div><b>{product.display_name || product.catalog?.name || 'Unnamed listing'}</b><small>{product.catalog?.brand || product.attributes && typeof product.attributes === 'object' && 'category_label' in product.attributes ? String((product.attributes as Record<string,unknown>).category_label ?? '') : ''}</small></div></div></td><td>{product.retailer_sku}</td><td>{product.listing_type.replaceAll('_',' ')}</td><td>{formatMoney(product.currentPrice,currency)}</td><td><Badge tone={product.is_published && retailer.status === 'active' ? 'green' : 'amber'}>{product.is_published ? retailer.status === 'active' ? 'Published' : 'Waiting for activation' : 'Draft'}</Badge></td><td><button className="merchant-small-action" disabled={!canManageCatalogue || retailer.status !== 'active'} onClick={() => void publishProduct(product)}>{product.is_published ? 'Unpublish' : 'Publish'}</button></td></tr>)}</tbody></table></div> : <EmptyState icon={Package} title="Your catalogue is empty" detail="Add products one at a time or import a CSV to begin building your shop."/>}
+            {products.length ? <div className="merchant-table-wrap"><table><thead><tr><th>Listing</th><th>SKU</th><th>Type</th><th>Price</th><th>Visibility</th><th></th></tr></thead><tbody>{products.map(product => <tr key={product.id}><td><div className="merchant-product-cell"><span>{product.catalog?.name?.slice(0,1) ?? 'P'}</span><div><b>{product.display_name || product.catalog?.name || 'Unnamed listing'}</b><small>{product.catalog?.brand || listingCategory(product.attributes as Json)}</small></div></div></td><td>{product.retailer_sku}</td><td>{product.listing_type.replaceAll('_',' ')}</td><td>{formatMoney(product.currentPrice,currency)}</td><td><Badge tone={product.is_published && retailer.status === 'active' ? 'green' : 'amber'}>{product.is_published ? retailer.status === 'active' ? 'Published' : 'Waiting for activation' : 'Draft'}</Badge></td><td><button className="merchant-small-action" disabled={!canManageCatalogue || retailer.status !== 'active'} onClick={() => void publishProduct(product)}>{product.is_published ? 'Unpublish' : 'Publish'}</button></td></tr>)}</tbody></table></div> : <EmptyState icon={Package} title="Your catalogue is empty" detail="Add products one at a time or import a CSV to begin building your shop."/>}
           </section>
         </div>}
 
