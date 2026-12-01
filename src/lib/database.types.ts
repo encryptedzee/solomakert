@@ -1432,6 +1432,57 @@ export type Database = {
           },
         ]
       }
+      retailer_api_keys: {
+        Row: {
+          created_at: string
+          created_by: string
+          expires_at: string | null
+          id: string
+          key_hash: string
+          key_prefix: string
+          label: string
+          last_used_at: string | null
+          retailer_id: string
+          revoked_at: string | null
+          scopes: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          expires_at?: string | null
+          id?: string
+          key_hash: string
+          key_prefix: string
+          label: string
+          last_used_at?: string | null
+          retailer_id: string
+          revoked_at?: string | null
+          scopes?: string[]
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          expires_at?: string | null
+          id?: string
+          key_hash?: string
+          key_prefix?: string
+          label?: string
+          last_used_at?: string | null
+          retailer_id?: string
+          revoked_at?: string | null
+          scopes?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "retailer_api_keys_retailer_id_fkey"
+            columns: ["retailer_id"]
+            isOneToOne: false
+            referencedRelation: "retailers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       retailer_integrations: {
         Row: {
           configuration: NonNullable<Json>
@@ -2136,6 +2187,15 @@ export type Database = {
       }
       transition_merchant_order: {
         Args: { p_next_status: string; p_note?: string; p_order_id: string }
+        Returns: string
+      }
+      transition_merchant_order_from_api: {
+        Args: {
+          p_api_key_hash: string
+          p_next_status: string
+          p_note?: string
+          p_order_id: string
+        }
         Returns: string
       }
     }
