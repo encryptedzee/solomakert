@@ -12,6 +12,7 @@ import { useDialogAccessibility } from './hooks/useDialogAccessibility';
 import ShopperPages, { type ShopperPage } from './components/ShopperPages';
 import MerchantPortal from './components/MerchantPortal';
 import type { MealPlanRecord, PlannedMealRecord } from './lib/useShopperAccount';
+import type { Json } from './lib/database.types';
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 const GUEST_MEAL_PLANS_KEY='solo-basket:guest-meal-plans:v1';
 const readGuestMealPlans=():MealPlanRecord[]=>{try{const value=JSON.parse(window.localStorage.getItem(GUEST_MEAL_PLANS_KEY)??'[]') as unknown;return Array.isArray(value)?value as MealPlanRecord[]:[]}catch{return[]}};
@@ -338,7 +339,7 @@ const handleCreateCheckout=async(input:{
   if(!supabase)throw new Error('Checkout is unavailable because the platform database is not configured.');
   if(!signedIn||!account.household)throw new Error('Sign in and set up your household before checkout.');
   if(!input.entries.length)throw new Error('Your basket is empty.');
-  const checkoutBaskets:Array<Record<string,unknown>>=[];
+  const checkoutBaskets:Json[]=[];
   const nextBasketIds={...basketIdsByStore};
   for(const entry of input.entries){
     if(!/^[0-9a-f-]{36}$/i.test(entry.storeId))throw new Error('Demonstration products cannot be checked out. Choose products from a connected merchant.');
