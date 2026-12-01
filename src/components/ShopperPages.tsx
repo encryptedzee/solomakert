@@ -182,21 +182,8 @@ export default function ShopperPages(props: Props) {
   const [paymentMethod, setPaymentMethod] = useState<'mobile_money'|'card'|'bank_transfer'>('mobile_money')
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
-  const [checkoutReceipt, setCheckoutReceipt] = useState<CheckoutResult | null>(() => {
-    try {
-      const raw = window.sessionStorage.getItem('solo-basket:pending-checkout:v1')
-      return raw ? JSON.parse(raw) as CheckoutResult : null
-    } catch { return null }
-  })
-  const [checkoutIdempotencyKey] = useState(() => {
-    try {
-      const stored = window.sessionStorage.getItem('solo-basket:checkout-idempotency:v1')
-      if (stored && /^[0-9a-f-]{36}$/i.test(stored)) return stored
-      const key = crypto.randomUUID()
-      window.sessionStorage.setItem('solo-basket:checkout-idempotency:v1', key)
-      return key
-    } catch { return crypto.randomUUID() }
-  })
+  const [checkoutReceipt, setCheckoutReceipt] = useState<CheckoutResult | null>(null)
+  const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState(() => crypto.randomUUID())
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [analyticsConsent, setAnalyticsConsent] = useState(props.shopperAnalyticsConsent)
@@ -204,6 +191,31 @@ export default function ShopperPages(props: Props) {
   const [settingsBusy, setSettingsBusy] = useState(false)
 
   useEffect(() => { if (page === 'settings') setAnalyticsConsent(props.shopperAnalyticsConsent) }, [page, props.shopperAnalyticsConsent])
+
+  useEffect(() => {
+    const householdId = household?.id
+    if (!householdId) {
+      setCheckoutReceipt(null)
+      setCheckoutIdempotencyKey(crypto.randomUUID())
+      return
+    }
+    const keyStorageName = 'solo-basket:checkout-idempotency:v1:' + householdId
+    const receiptStorageName = 'solo-basket:pending-checkout:v1:' + householdId
+    let key = ''
+    try {
+      key = window.sessionStorage.getItem(keyStorageName) ?? ''
+      if (!/^[0-9a-f-]{36}$/i.test(key)) {
+        key = crypto.randomUUID()
+        window.sessionStorage.setItem(keyStorageName, key)
+      }
+      const rawReceipt = window.sessionStorage.getItem(receiptStorageName)
+      setCheckoutReceipt(rawReceipt ? JSON.parse(rawReceipt) as CheckoutResult : null)
+    } catch {
+      key = crypto.randomUUID()
+      setCheckoutReceipt(null)
+    }
+    setCheckoutIdempotencyKey(key)
+  }, [household?.id])
 
   useEffect(() => {
     const client = supabase
@@ -339,7 +351,9 @@ export default function ShopperPages(props: Props) {
         })),
       })
       setCheckoutReceipt(result)
-      try { window.sessionStorage.setItem('solo-basket:pending-checkout:v1', JSON.stringify(result)) } catch {}
+      try {
+        if (household?.id) window.sessionStorage.setItem('solo-basket:pending-checkout:v1:' + household.id, JSON.stringify(result))
+      } catch {}
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'We could not create your checkout. Your basket has been kept safe. Please try again.')
     } finally {
@@ -498,13 +512,13 @@ export default function ShopperPages(props: Props) {
             </div>
           </section>}
           <section className="checkout-panel">
-            <header><span>{needsDeliveryAddress?'03':'02'}</span><div><h2>One payment method</h2><p>Choose how you would like to pay for the combined checkout.</p></div></header>
+            <header><span>{needsDeliveryAddress?'03':'02'}</span><div><h2>Payment preference</h2><p>Choose your preferred payment route. Actual payment options will be confirmed after the provider connection is configured.</p></div></header>
             <div className="checkout-payment-options">
               <label className={paymentMethod==='mobile_money'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='mobile_money'} onChange={()=>setPaymentMethod('mobile_money')}/><span><Wallet size={18}/><b>Mobile money</b><small>M-Pesa and supported mobile wallets</small></span></label>
               <label className={paymentMethod==='card'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='card'} onChange={()=>setPaymentMethod('card')}/><span><CreditCard size={18}/><b>Card</b><small>Visa and supported bank cards</small></span></label>
               <label className={paymentMethod==='bank_transfer'?'selected':''}><input type="radio" name="payment-method" checked={paymentMethod==='bank_transfer'} onChange={()=>setPaymentMethod('bank_transfer')}/><span><Building2 size={18}/><b>Bank payment</b><small>Supported bank transfer options</small></span></label>
             </div>
-            <div className="checkout-payment-notice"><ShieldCheck size={17}/><span>Payment details are handled by a secure payment provider. Solo Basket will not ask you to type your card PIN or security code into this page.</span></div>
+            <div className="checkout-payment-notice"><ShieldCheck size={17}/><span>No card PIN, mobile-money PIN or security code is collected here. The payment provider has not yet been connected, so selecting a preference does not initiate a charge.</span></div>
           </section>
         </div>
         <aside className="checkout-summary">
