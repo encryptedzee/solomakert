@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Check, Clock3, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
+import { ArrowRight, Check, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Database } from '../lib/database.types'
 
@@ -102,7 +102,7 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
             <div><span><Truck size={17}/></span><div><b>{order.delivery?.assigned_driver_name || 'Waiting for a driver'}</b><small>{order.delivery?.assigned_driver_phone || 'The merchant has not assigned a driver yet.'}</small></div><span className="live-indicator">{isLocationFresh?'LIVE':'TRACKING'}</span></div>
             {hasGps ? <a href={'https://www.openstreetmap.org/?mlat='+order.delivery!.current_latitude+'&mlon='+order.delivery!.current_longitude+'#map=16/'+order.delivery!.current_latitude+'/'+order.delivery!.current_longitude} target="_blank" rel="noreferrer"><MapPin size={15}/> View driver location on map <ArrowRight size={14}/></a> : <small className="delivery-no-gps">The live map will appear when the assigned driver starts sharing location.</small>}
             {lastLocation && <small className="delivery-update-time">Last location update: {lastLocation.toLocaleTimeString()}</small>}
-            {address.address_line && <small className="delivery-address"><MapPin size={13}/>{String(address.address_line)}</small>}
+            {typeof address.address_line === 'string' && <small className="delivery-address"><MapPin size={13}/>{address.address_line}</small>}
           </div>}
           {order.status==='delivered' && <div className="shopper-receipt-confirmation">{order.shopper_confirmed_at ? <span><Check size={15}/> You confirmed that your order arrived.</span> : <><span>The delivery has been marked complete. Please confirm once you have received your items.</span><button disabled={busyOrder===order.id} onClick={()=>void confirmReceipt(order)}>{busyOrder===order.id?'Saving…':'Confirm receipt'}</button></>}</div>}
           {order.events.length>0 && <details className="shopper-order-history"><summary>Order activity history</summary>{order.events.map(event=><div key={event.id}><span>{event.to_status.replaceAll('_',' ')}</span><small>{new Date(event.occurred_at).toLocaleString()} · {event.actor_type.replaceAll('_',' ')}</small>{event.note&&<p>{event.note}</p>}</div>)}</details>}
