@@ -1290,6 +1290,8 @@ export type Database = {
           display_name: string | null
           id: string
           preferred_language: string
+          shopper_analytics_consent: boolean
+          shopper_analytics_consent_updated_at: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -1299,6 +1301,8 @@ export type Database = {
           display_name?: string | null
           id: string
           preferred_language?: string
+          shopper_analytics_consent?: boolean
+          shopper_analytics_consent_updated_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -1307,6 +1311,8 @@ export type Database = {
           display_name?: string | null
           id?: string
           preferred_language?: string
+          shopper_analytics_consent?: boolean
+          shopper_analytics_consent_updated_at?: string | null
           updated_at?: string
         }
         Relationships: []
