@@ -8,6 +8,7 @@ import { products as sampleProducts } from './data/catalogue';
 import { useShopperCatalogue } from './data/useShopperCatalogue';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
 import ShopperPages, { type ShopperPage } from './components/ShopperPages';
+import MerchantPortal from './components/MerchantPortal';
 import type { MealPlanRecord, PlannedMealRecord } from './lib/useShopperAccount';
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 const GUEST_MEAL_PLANS_KEY='solo-basket:guest-meal-plans:v1';
@@ -16,6 +17,7 @@ export default function App(){
 const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<string,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketId,setBasketId]=useState<string|null>(null),[syncMessage,setSyncMessage]=useState('');
 const [activePage,setActivePage]=useState<ShopperPage>('home');
+const [isMerchantRoute,setIsMerchantRoute]=useState(()=>window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
 const [mealPlans,setMealPlans]=useState<MealPlanRecord[]>(()=>readGuestMealPlans());
 const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(()=>readBasketSnapshot()?.ownerUserId??null);
 const account=useShopperAccount();
@@ -23,6 +25,13 @@ const liveCatalogue=useShopperCatalogue();
 const catalogueProducts=liveCatalogue.catalogue?.products.length?liveCatalogue.catalogue.products:sampleProducts;
 const catalogueIsLive=liveCatalogue.catalogue?.source==='retailer';
 const signedIn=Boolean(account.session?.user);
+useEffect(()=>{
+  const syncRoute=()=>setIsMerchantRoute(window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
+  window.addEventListener('popstate',syncRoute);
+  return()=>window.removeEventListener('popstate',syncRoute);
+},[]);
+const openMerchantPortal=()=>{window.history.pushState({},'','/merchant');setIsMerchantRoute(true);};
+
 useEffect(()=>{
   if(!signedIn){setMealPlans(readGuestMealPlans());return}
   if(account.accountLoading||!account.household)return;
@@ -181,6 +190,7 @@ const handleSaveProfile=async(input:{display_name:string;preferred_language:'en'
 const goToPage=(page:ShopperPage)=>{setActivePage(page);setShowAccountMenu(false);window.scrollTo({top:0,behavior:'smooth'});};
 const categoryOptions=['All items',...Array.from(new Set(catalogueProducts.map(product=>product.category))).sort((a,b)=>a.localeCompare(b))];
 
+if(isMerchantRoute)return <MerchantPortal onExit={()=>{window.history.pushState({},'','/');setIsMerchantRoute(false);}}/>;
 return <div className="app-shell">
 <div className="sr-only" aria-live="polite" aria-atomic="true">Basket contains {count} items with a subtotal of {money(subtotal)}.</div>
 <aside className="sidebar">
@@ -265,7 +275,7 @@ return <div className="app-shell">
       </div></div>
       <img className="advantage-family" src="/approved-assets/family-banner.webp" alt="Family enjoying a meal together" loading="lazy"/>
     </section>
-    <footer><span>© 2026 Solo Basket</span><span>{catalogueIsLive?'Retailer catalogue · Published prices · Checkout integration pending':'Sample catalogue · Demonstration prices · No live retailer checkout'}</span></footer>
+    <footer><span>© 2026 Solo Basket</span><span>{catalogueIsLive?'Retailer catalogue · Published prices · Checkout integration pending':'Sample catalogue · Demonstration prices · No live retailer checkout'}</span><button className="merchant-entry-link" onClick={openMerchantPortal}>Sell on Solo Basket <ArrowRight size={14}/></button></footer>
 
     </>:<ShopperPages
       page={activePage}
