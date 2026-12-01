@@ -6,14 +6,14 @@ import {readBasketSnapshot,writeBasketSnapshot} from './lib/basketStorage';
 import {ArrowRight,ChevronDown,ChevronRight,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Sparkles,Utensils,X,Trash2,ArrowDownUp,UserRound,LogOut,CalendarDays,Bookmark,House} from 'lucide-react';
 type Product={id:number;name:string;detail:string;price:number;unit:string;category:string;image:string;badge?:string};
 const products:Product[]=[
-{id:1,name:'Fresh avocados',detail:'Ripe · locally sourced',price:2500,unit:'each',category:'Fresh produce',image:'https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=640&auto=format&fit=crop&q=85',badge:'Popular'},
-{id:2,name:'Farm eggs',detail:'Tray of 6 · Grade A',price:4200,unit:'6 pack',category:'Dairy & eggs',image:'https://images.unsplash.com/photo-1506976785307-8732e854ad03?w=640&auto=format&fit=crop&q=85'},
-{id:3,name:'Whole milk',detail:'Fresh dairy · 1 litre',price:3200,unit:'1 litre',category:'Dairy & eggs',image:'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=640&auto=format&fit=crop&q=85'},
-{id:4,name:'Sweet bananas',detail:'Naturally sweet · Bunch',price:1800,unit:'bunch',category:'Fresh produce',image:'https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=640&auto=format&fit=crop&q=85',badge:'Good value'},
-{id:5,name:'Rolled oats',detail:'Whole grain · 500g',price:6500,unit:'500g',category:'Pantry',image:'https://images.unsplash.com/photo-1614961233913-a5113a4a34ed?w=640&auto=format&fit=crop&q=85'},
-{id:6,name:'Red tomatoes',detail:'Fresh · 1kg pack',price:2800,unit:'1kg',category:'Fresh produce',image:'https://images.unsplash.com/photo-1546094096-0df4bcaaa337?w=640&auto=format&fit=crop&q=85'},
-{id:7,name:'Long grain rice',detail:'Everyday staple · 1kg',price:3800,unit:'1kg',category:'Pantry',image:'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=640&auto=format&fit=crop&q=85'},
-{id:8,name:'Baby spinach',detail:'Washed greens · 200g',price:2400,unit:'200g',category:'Fresh produce',image:'https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=640&auto=format&fit=crop&q=85'}];
+{id:1,name:'Fresh avocados',detail:'Ripe · locally sourced',price:2500,unit:'each',category:'Fresh produce',image:'/products/avocados.svg',badge:'Popular'},
+{id:2,name:'Farm eggs',detail:'Tray of 6 · Grade A',price:4200,unit:'6 pack',category:'Dairy & eggs',image:'/products/eggs.svg'},
+{id:3,name:'Whole milk',detail:'Fresh dairy · 1 litre',price:3200,unit:'1 litre',category:'Dairy & eggs',image:'/products/milk.svg'},
+{id:4,name:'Sweet bananas',detail:'Naturally sweet · Bunch',price:1800,unit:'bunch',category:'Fresh produce',image:'/products/bananas.svg',badge:'Good value'},
+{id:5,name:'Rolled oats',detail:'Whole grain · 500g',price:6500,unit:'500g',category:'Pantry',image:'/products/oats.svg'},
+{id:6,name:'Red tomatoes',detail:'Fresh · 1kg pack',price:2800,unit:'1kg',category:'Fresh produce',image:'/products/tomatoes.svg'},
+{id:7,name:'Long grain rice',detail:'Everyday staple · 1kg',price:3800,unit:'1kg',category:'Pantry',image:'/products/rice.svg'},
+{id:8,name:'Baby spinach',detail:'Washed greens · 200g',price:2400,unit:'200g',category:'Fresh produce',image:'/products/spinach.svg'}];
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 export default function App(){
 const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<number,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<number[]>(()=>{try{const raw=window.localStorage.getItem('solo-basket:saved-products:v1');const parsed:unknown=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter((id):id is number=>typeof id==='number'&&Number.isSafeInteger(id)&&id>0):[]}catch{return []}}),[showBasket,setShowBasket]=useState(false),[sort,setSort]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false);
