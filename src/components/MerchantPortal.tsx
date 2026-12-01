@@ -158,9 +158,9 @@ function CsvImport({ retailerId, storeId, onImported }: { retailerId: string; st
           is_published: false,
           is_active: true,
           listing_type: validListing,
-          attributes: { category_label: String(item.category || 'General'), source: 'merchant_csv' } as Json,
-          image_urls: item.image_url ? [String(item.image_url)] as Json : [] as Json,
-          metadata: { image_url: String(item.image_url || ''), category_label: categoryName, vertical_code: matchedCategory?.vertical_code ?? 'general' } as Json,
+          attributes: { category_label: String(item.category || 'General'), source: 'merchant_csv' } as NonNullable<Json>,
+          image_urls: (item.image_url ? [String(item.image_url)] : []) as NonNullable<Json>,
+          metadata: { image_url: String(item.image_url || ''), category_label: categoryName, vertical_code: matchedCategory?.vertical_code ?? 'general' } as NonNullable<Json>,
         }).select('id').single()
         if (listingError || !listing) { failures.push('Row ' + (index + 2) + ': ' + (listingError?.message ?? 'listing insert failed')); continue }
         const { error: priceError } = await supabase.from('store_prices').insert({
@@ -280,10 +280,11 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   }, [])
 
   useEffect(() => {
-    if (!session || !supabase) { setAccounts([]); setSelectedRetailerId(null); return }
+    const client = supabase
+    if (!session || !client) { setAccounts([]); setSelectedRetailerId(null); return }
     let cancelled = false
     const loadAccounts = async () => {
-      const { data: memberships, error } = await supabase
+      const { data: memberships, error } = await client
         .from('retailer_memberships')
         .select('retailer_id, role, status')
         .eq('user_id', session.user.id)
@@ -291,7 +292,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       if (error) { if (!cancelled) setMessage(error.message); return }
       const ids = (memberships ?? []).map(item => item.retailer_id)
       if (!ids.length) { if (!cancelled) { setAccounts([]); setSelectedRetailerId(null) }; return }
-      const { data: businesses, error: businessError } = await supabase.from('retailers').select('*').in('id', ids)
+      const { data: businesses, error: businessError } = await client.from('retailers').select('*').in('id', ids)
       if (businessError) { if (!cancelled) setMessage(businessError.message); return }
       if (cancelled) return
       const mapped = (businesses ?? []).flatMap(business => {
@@ -381,12 +382,13 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   useEffect(() => { if (retailer) void loadData() }, [retailer?.id, loadData])
 
   useEffect(() => {
-    if (!supabase || !retailer) return
-    const channel = supabase.channel('merchant-portal-' + retailer.id)
+    const client = supabase
+    if (!client || !retailer) return
+    const channel = client.channel('merchant-portal-' + retailer.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'merchant_orders', filter: 'retailer_id=eq.' + retailer.id }, () => { void loadData(true) })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_jobs', filter: 'retailer_id=eq.' + retailer.id }, () => { void loadData(true) })
       .subscribe()
-    return () => { void supabase.removeChannel(channel) }
+    return () => { void client.removeChannel(channel) }
   }, [retailer?.id, loadData])
 
   useEffect(() => () => {
@@ -501,9 +503,9 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         is_published: false,
         is_active: true,
         listing_type: productListingType,
-        attributes: { category_label: productCategory, vertical_code: matchedCategory?.vertical_code ?? 'general' } as Json,
-        image_urls: productImage.trim() ? [productImage.trim()] as Json : [] as Json,
-        metadata: { image_url: productImage.trim(), category_label: productCategory, vertical_code: matchedCategory?.vertical_code ?? 'general' } as Json,
+        attributes: { category_label: productCategory, vertical_code: matchedCategory?.vertical_code ?? 'general' } as NonNullable<Json>,
+        image_urls: (productImage.trim() ? [productImage.trim()] : []) as NonNullable<Json>,
+        metadata: { image_url: productImage.trim(), category_label: productCategory, vertical_code: matchedCategory?.vertical_code ?? 'general' } as NonNullable<Json>,
       }).select('id').single()
       if (listingError || !listing) throw listingError ?? new Error('Merchant listing was not created.')
       const { error: priceError } = await supabase.from('store_prices').insert({
@@ -550,7 +552,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (!supabase) return
     setMessage('')
     const { error } = await supabase.rpc('transition_merchant_order', {
-      p_order_id: order.id, p_next_status: nextStatus, p_note: null,
+      p_order_id: order.id, p_next_status: nextStatus,
     })
     if (error) setMessage(error.message)
     else { setMessage('Order ' + order.order_code + ' updated.'); await loadData(true) }
@@ -564,8 +566,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       p_driver_user_id: driverUserId,
       p_driver_name: driverName.trim(),
       p_driver_phone: driverPhone.trim(),
-      p_vehicle_label: null,
-      p_eta_minutes: Number(driverEta) || null,
+      p_vehicle_label: undefined,
+      p_eta_minutes: Number(driverEta) || undefined,
     })
     if (error) setMessage(error.message)
     else { setMessage('Delivery assigned to the selected driver.'); setDeliveryAssignOrder(null); setDriverUserId(''); setDriverName(''); setDriverPhone(''); await loadData(true) }
@@ -606,25 +608,25 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     const { error } = await supabase.from('retailer_integrations').insert({
       retailer_id: retailer.id,
       provider,
-      status: 'not_connected',
-      configuration: { request_source: 'merchant_portal', connection_requested: true } as Json,
+      status: 'pending',
+      configuration: { request_source: 'merchant_portal', connection_requested: true } as NonNullable<Json>,
     })
     if (error) setMessage(error.message)
     else { setMessage('Connection request recorded. Credentials will be exchanged through a secure server-side setup, never in this browser form.'); await loadData(true) }
   }
 
   async function startLocationTracking(job: DeliveryRow) {
-    if (!supabase || !navigator.geolocation) { setMessage('This device does not provide browser location services.'); return }
+    const client = supabase
+    if (!client || !navigator.geolocation) { setMessage('This device does not provide browser location services.'); return }
     if (locationWatch.current !== null) navigator.geolocation.clearWatch(locationWatch.current)
     locationWatch.current = navigator.geolocation.watchPosition(async position => {
-      if (!supabase) return
-      const { error } = await supabase.rpc('record_merchant_delivery_location', {
+      const { error } = await client.rpc('record_merchant_delivery_location', {
         p_delivery_job_id: job.id,
         p_latitude: position.coords.latitude,
         p_longitude: position.coords.longitude,
         p_accuracy_meters: position.coords.accuracy,
-        p_heading_degrees: position.coords.heading,
-        p_speed_meters_per_second: position.coords.speed,
+        p_heading_degrees: position.coords.heading ?? undefined,
+        p_speed_meters_per_second: position.coords.speed ?? undefined,
       })
       if (error) setMessage(error.message)
     }, error => setMessage(error.message), { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 })
@@ -642,7 +644,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   async function driverProgress(job: DeliveryRow, next: string) {
     if (!supabase) return
     const { error } = await supabase.rpc('transition_driver_delivery_job', {
-      p_delivery_job_id: job.id, p_next_status: next, p_note: null,
+      p_delivery_job_id: job.id, p_next_status: next,
     })
     if (error) setMessage(error.message)
     else { setMessage('Delivery status updated.'); await loadDriverJobs() }
