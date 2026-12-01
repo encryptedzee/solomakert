@@ -24,6 +24,32 @@ export type HouseholdPreferences = {
   dietary_preferences: string[]
 }
 
+export type MealIngredient = {
+  name: string
+  quantity: number
+  unit: string
+}
+
+export type PlannedMealRecord = {
+  id: string
+  meal_plan_id: string
+  meal_date: string
+  meal_slot: 'breakfast' | 'lunch' | 'dinner' | 'snack'
+  title: string
+  servings: number
+  ingredients: MealIngredient[]
+  notes: string | null
+}
+
+export type MealPlanRecord = {
+  id: string
+  title: string
+  start_date: string
+  end_date: string
+  status: 'draft' | 'active' | 'archived'
+  planned_meals: PlannedMealRecord[]
+}
+
 export function useShopperAccount() {
   const [session, setSession] = useState<Session | null>(null)
   const [household, setHousehold] = useState<HouseholdProfile | null>(null)
@@ -256,8 +282,101 @@ export function useShopperAccount() {
     if (error) throw error
   }, [])
 
+
+  const loadMealPlans = useCallback(async (): Promise<MealPlanRecord[]> => {
+    if (!supabase || !session?.user || !household) return []
+    const { data, error } = await supabase
+      .from('meal_plans')
+      .select('id, title, start_date, end_date, status, planned_meals(id, meal_plan_id, meal_date, meal_slot, title, servings, ingredients, notes)')
+      .eq('household_id', household.id)
+      .neq('status', 'archived')
+      .order('start_date', { ascending: false })
+      .limit(12)
+    if (error) throw error
+    return (data ?? []).map(plan => ({
+      id: plan.id,
+      title: plan.title,
+      start_date: plan.start_date,
+      end_date: plan.end_date,
+      status: plan.status as MealPlanRecord['status'],
+      planned_meals: (plan.planned_meals ?? []).map(meal => ({
+        id: meal.id,
+        meal_plan_id: meal.meal_plan_id,
+        meal_date: meal.meal_date,
+        meal_slot: meal.meal_slot as PlannedMealRecord['meal_slot'],
+        title: meal.title,
+        servings: meal.servings,
+        ingredients: Array.isArray(meal.ingredients) ? meal.ingredients as unknown as MealIngredient[] : [],
+        notes: meal.notes,
+      })),
+    }))
+  }, [session, household])
+
+  const createMealPlan = useCallback(async (input: {
+    title: string
+    start_date: string
+    end_date: string
+  }): Promise<MealPlanRecord> => {
+    if (!supabase || !session?.user || !household) throw new Error('Sign in and set up your household before saving a meal plan.')
+    const { data, error } = await supabase
+      .from('meal_plans')
+      .insert({
+        household_id: household.id,
+        title: input.title.trim() || 'My weekly meal plan',
+        start_date: input.start_date,
+        end_date: input.end_date,
+        status: 'active',
+      })
+      .select('id, title, start_date, end_date, status')
+      .single()
+    if (error) throw error
+    return { ...data, status: data.status as MealPlanRecord['status'], planned_meals: [] }
+  }, [session, household])
+
+  const savePlannedMeal = useCallback(async (input: {
+    meal_plan_id: string
+    meal_date: string
+    meal_slot: PlannedMealRecord['meal_slot']
+    title: string
+    servings: number
+    ingredients: MealIngredient[]
+  }): Promise<void> => {
+    if (!supabase || !session?.user || !household) throw new Error('Sign in and set up your household before saving meals.')
+    const { error } = await supabase
+      .from('planned_meals')
+      .upsert({
+        meal_plan_id: input.meal_plan_id,
+        meal_date: input.meal_date,
+        meal_slot: input.meal_slot,
+        title: input.title.trim(),
+        servings: input.servings,
+        ingredients: input.ingredients as unknown as import('./database.types').Json,
+      }, { onConflict: 'meal_plan_id,meal_date,meal_slot' })
+    if (error) throw error
+  }, [session, household])
+
+  const removePlannedMeal = useCallback(async (mealId: string): Promise<void> => {
+    if (!supabase || !session?.user || !household) throw new Error('Sign in to manage your meal plan.')
+    const { error } = await supabase.from('planned_meals').delete().eq('id', mealId)
+    if (error) throw error
+  }, [session, household])
+
+  const saveProfileSettings = useCallback(async (input: {
+    display_name: string
+    preferred_language: 'en' | 'sw'
+  }): Promise<void> => {
+    if (!supabase || !session?.user) throw new Error('Sign in to update account settings.')
+    const { error } = await supabase.from('profiles').upsert({
+      id: session.user.id,
+      display_name: input.display_name.trim() || null,
+      preferred_language: input.preferred_language,
+    }, { onConflict: 'id' })
+    if (error) throw error
+  }, [session])
+
   return {
     session, household, householdPreferences, accountLoading, accountError, setAccountError,
     signIn, signUp, signOut, saveHousehold, loadSavedItems, saveItem, removeSavedItem, restoreBasket, persistBasket,
+    loadMealPlans, createMealPlan, savePlannedMeal, removePlannedMeal, saveProfileSettings,
   }
 }
