@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, CreditCard, MapPin, RefreshCw, ShoppingBag, Truck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import type { Database } from '../lib/database.types'
+import type { Database, Json } from '../lib/database.types'
 
 type Order = Database['public']['Tables']['merchant_orders']['Row']
 type OrderItem = Database['public']['Tables']['merchant_order_items']['Row']
@@ -10,6 +10,14 @@ type Delivery = Database['public']['Tables']['delivery_jobs']['Row']
 type OrderView = Order & { items: OrderItem[]; events: StatusEvent[]; delivery: Delivery | null }
 
 const money = (value: number, currency: string) => new Intl.NumberFormat('en-TZ',{style:'currency',currency,maximumFractionDigits:0}).format(value)
+
+function selectedOptionNames(snapshot: Json): string[] {
+  if (!Array.isArray(snapshot)) return []
+  return snapshot.flatMap(entry => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return []
+    return typeof entry.name === 'string' ? [entry.name] : []
+  })
+}
 const timeline = [
   { id:'submitted', label:'Order submitted', description:'Payment has been verified and sent to the merchant.' },
   { id:'accepted', label:'Merchant accepted', description:'The merchant has accepted your order.' },
@@ -103,7 +111,7 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
         const address = order.delivery_address && typeof order.delivery_address === 'object' && !Array.isArray(order.delivery_address) ? order.delivery_address as Record<string,unknown> : {}
         return <article className="shopper-order-card" key={order.id}>
           <div className="shopper-order-head"><div><span className="workspace-kicker">{new Date(order.created_at).toLocaleString('en-TZ',{dateStyle:'medium',timeStyle:'short'})}</span><h2>{order.order_code}</h2><small>{order.fulfillment_type==='delivery'?'Home delivery':'Store collection'}</small></div><div className="shopper-order-state"><span className={'order-state-dot '+(order.status==='delivered'?'complete':order.status==='rejected'||order.status==='cancelled'?'failed':'active')}/><b>{order.status.replaceAll('_',' ')}</b></div></div>
-          <div className="shopper-order-items">{order.items.map(item=><div key={item.id}><span>{item.quantity} × {item.product_name_snapshot}</span><b>{money(item.line_total,order.currency_code)}</b></div>)}</div>
+          <div className="shopper-order-items">{order.items.map(item=>{const options=selectedOptionNames(item.selected_options_snapshot);return <div key={item.id}><span>{item.quantity} × {item.product_name_snapshot}{options.length>0&&<small className="shopper-order-option-names">{options.join(', ')}</small>}</span><b>{money(item.line_total,order.currency_code)}</b></div>})}</div>
           <div className="shopper-order-total"><span>{order.payment_status==='paid'?'Paid total':'Estimated order total'}</span><b>{money(order.total_amount ?? order.subtotal,order.currency_code)}</b></div>
           <div className="shopper-order-payment"><span><CreditCard size={14}/> Payment</span><b>{order.payment_status.replaceAll('_',' ')}{order.payment_provider?' · '+order.payment_provider:''}</b></div>
           {progress>=0 ? <div className="shopper-order-timeline">{timeline.map((step,stepIndex)=><div className={stepIndex<progress?'done':stepIndex===progress?'current':'upcoming'} key={step.id}><span className="timeline-marker">{stepIndex<progress?<Check size={12}/>:stepIndex+1}</span><div><b>{step.label}</b><small>{step.description}</small></div></div>)}</div>
