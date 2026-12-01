@@ -183,7 +183,7 @@ export default function ShopperPages(props: Props) {
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [checkoutReceipt, setCheckoutReceipt] = useState<CheckoutResult | null>(null)
-  const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState(() => crypto.randomUUID())
+  const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState<string>(() => crypto.randomUUID())
   const [planMessage, setPlanMessage] = useState('')
   const [language, setLanguage] = useState<'en'|'sw'>('en')
   const [analyticsConsent, setAnalyticsConsent] = useState(props.shopperAnalyticsConsent)
