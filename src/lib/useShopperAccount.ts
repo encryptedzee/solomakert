@@ -120,7 +120,7 @@ export function useShopperAccount() {
     if (preferenceError) throw preferenceError
     setHousehold(data)
     return data
-  }, [session])
+  }, [session, household])
 
   const restoreBasket = useCallback(async (products: ShopperProduct[]) => {
     if (!supabase || !session?.user || !household) return null
