@@ -246,6 +246,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [productCategory, setProductCategory] = useState('General')
   const [productListingType, setProductListingType] = useState('product')
   const [productImage, setProductImage] = useState('')
+  const [productOptionGroupsText, setProductOptionGroupsText] = useState('')
   const [productBusy, setProductBusy] = useState(false)
 
   const [storeName, setStoreName] = useState('')
@@ -528,8 +529,33 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         source: 'manual',
       })
       if (priceError) throw priceError
-      setProductName(''); setProductSku(''); setProductPrice(''); setProductBrand(''); setProductImage('')
-      setMessage('Product saved as a draft. Review it and publish after your business is activated.')
+      const optionGroups = productOptionGroupsText.split('\n').map(line => {
+        const [name,type,valuesText] = line.split('|').map(value => value.trim())
+        return { name, selectionType: type === 'multiple' ? 'multiple' : 'single', values: (valuesText ?? '').split(',').map(value => value.trim()).filter(Boolean) }
+      }).filter(group => group.name || group.values.length)
+      for (const group of optionGroups) {
+        if (!group.name || !group.values.length) throw new Error('Each option line must use: group name | single or multiple | option 1, option 2.')
+        const { data: createdGroup, error: groupError } = await supabase.from('retailer_product_option_groups').insert({
+          retailer_id: retailer.id,
+          retailer_product_id: listing.id,
+          name: group.name,
+          selection_type: group.selectionType,
+          minimum_selected: 0,
+          maximum_selected: group.selectionType === 'multiple' ? group.values.length : 1,
+          is_required: false,
+        }).select('id').single()
+        if (groupError || !createdGroup) throw groupError ?? new Error('A product option group could not be saved.')
+        const { error: optionError } = await supabase.from('retailer_product_options').insert(group.values.map((name,index) => ({
+          option_group_id: createdGroup.id,
+          retailer_id: retailer.id,
+          name,
+          price_delta: 0,
+          sort_order: index,
+        })))
+        if (optionError) throw optionError
+      }
+      setProductName(''); setProductSku(''); setProductPrice(''); setProductBrand(''); setProductImage(''); setProductOptionGroupsText('')
+      setMessage(optionGroups.length ? 'Product and its options saved as a draft.' : 'Product saved as a draft. Review it and publish after your business is activated.')
       await loadData(true)
     } catch (error) { setMessage(errorMessage(error)) }
     finally { setProductBusy(false) }
@@ -917,6 +943,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             <div className="merchant-form-grid"><label>SKU / internal code<input value={productSku} onChange={event => setProductSku(event.target.value)} required placeholder="TOM-001"/></label><label>Price (TZS)<input type="number" value={productPrice} onChange={event => setProductPrice(event.target.value)} min="0" step="1" required placeholder="3500"/></label><label>Pack quantity<input type="number" value={productPack} onChange={event => setProductPack(event.target.value)} min="0.001" step="0.001"/></label><label>Unit<input value={productUnit} onChange={event => setProductUnit(event.target.value)} placeholder="each / kg / size"/></label><label>Brand<input value={productBrand} onChange={event => setProductBrand(event.target.value)} placeholder="Optional"/></label><label>Category label<input value={productCategory} onChange={event => setProductCategory(event.target.value)} placeholder="Grocery / Men's wear"/></label></div>
             <label>Listing type<select value={productListingType} onChange={event => setProductListingType(event.target.value)}><option value="product">General product</option><option value="grocery">Grocery</option><option value="prepared_meal">Ready-made meal</option><option value="fashion_item">Fashion item</option><option value="digital_item">Digital item</option><option value="service">Service</option><option value="other">Other</option></select></label>
             <label>Image URL (optional)<input type="url" value={productImage} onChange={event => setProductImage(event.target.value)} placeholder="https://…"/></label>
+            <label>Product options (optional)<textarea value={productOptionGroupsText} onChange={event => setProductOptionGroupsText(event.target.value)} rows={4} placeholder={'Size | single | Small, Medium, Large\\nColour | single | Black, Navy, White\\nAdd-ons | multiple | Extra cheese, Avocado'}/></label>
+            <small className="merchant-field-help">One option group per line: group name | single or multiple | option names separated by commas. These can represent clothing sizes/colours or meal add-ons.</small>
             <button className="merchant-primary" disabled={productBusy}>{productBusy ? 'Saving product…' : 'Save as draft'} <Plus size={15}/></button>
           </form>}
         </section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Bulk catalogue upload</h2><p>Bring your first product list into your workspace.</p></div></div>{currentStore ? <CsvImport retailerId={retailer.id} storeId={currentStore.id} onImported={() => void loadData(true)}/> : <p className="merchant-muted">Add a location to enable CSV import.</p>}</section></div>
