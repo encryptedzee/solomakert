@@ -58,7 +58,7 @@ function categoryImage(category: string): string {
   return '/products/fallback.svg'
 }
 
-export async function loadShopperCatalogue(): Promise<ShopperCatalogueResult | null> {
+export async function loadShopperCatalogue(selectedStoreId?: string | null): Promise<ShopperCatalogueResult | null> {
   if (!supabase) return null
 
   const { data, error } = await supabase
@@ -124,7 +124,7 @@ export async function loadShopperCatalogue(): Promise<ShopperCatalogueResult | n
     return { products: [], stores: [], source: 'sample', message: 'No active retailer catalogue is published yet. Showing clearly labelled sample products.' }
   }
 
-  const firstStore = storeList[0]
+  const firstStore = storeList.find(store => store.id === selectedStoreId) ?? storeList[0]
   const liveProducts = Array.from(productsByStore.values())
     .filter(product => product.storeId === firstStore.id)
     .sort((a, b) => a.name.localeCompare(b.name))
