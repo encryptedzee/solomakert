@@ -204,3 +204,112 @@ nav label{font-size:11px;color:#5b665f}
 .budget-adjustment>p{margin:5px 0 9px;font-size:11px;line-height:1.45;color:#5b665f}
 .budget-adjustment>button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;margin-top:6px;border:1px solid #e7e2d7;border-radius:8px;background:#fff;color:#344238;text-align:left;font-size:11px}
 .budget-adjustment>button b{white-space:nowrap;color:#1f5c3f;font-variant-numeric:tabular-nums}
+
+/* Approved Solo Basket visual system — matching the signed-off dashboard reference */
+:root{--approved-forest:#173f2e;--approved-forest-deep:#123626;--approved-green:#2e6b45;--approved-mint:#eaf2e8;--approved-cream:#f7f8f3;--approved-line:#e7ebe2;--approved-ink:#1d3025;--approved-muted:#788478}
+body{background:var(--approved-cream);color:var(--approved-ink);font-family:Arial,sans-serif}
+.sidebar{background:var(--approved-forest);color:#fff;border:0;box-shadow:none}
+.brand{color:#fff;font-size:23px;font-weight:800;letter-spacing:-1px}
+.brand-light{color:#d8e8d9}
+.brand-mark{background:#e8f2e7;color:var(--approved-forest);border-radius:10px}
+.store-switcher{background:#214c38;border:1px solid #38624a;border-radius:11px;color:#fff;padding:11px}
+.store-switcher b,.profile b{color:#fff}.store-switcher small,.profile small{color:#c5d5c6}
+.store-avatar{background:#e3efe2;color:#214c38}
+nav label{color:#b9cdbb}
+.nav-link{color:#dce9dd;border-radius:9px;font-size:13px}
+.nav-link:hover,.nav-link.active{background:#2a5c40;color:white}
+.nav-link i{background:#e6f1e5;color:#214c38}
+.nav-link em{background:#e9f2e8;color:#28543a}
+.sidebar nav hr{border-color:#42664f}
+.help-card{background:#214c38;border:1px solid #38624a;color:#fff}
+.help-card p{color:#d1dfd1}.help-card a{color:#e2f0e1}
+.profile>span{background:#e7f0e5;color:#214c38}
+.topbar{background:#fff;border-color:var(--approved-line);height:66px}
+.breadcrumb{color:#839083;font-size:12px}.breadcrumb b{color:#263c2d}
+.demo-pill{background:#f0f5ee;color:#47724f;border:1px solid #dfeadd;border-radius:30px;padding:7px 10px;font-size:11px}
+.account-top-button{border-color:#e3e9df;color:#425b48}
+.basket-btn{background:var(--approved-forest);color:#fff;border-radius:8px}
+.page-wrap{max-width:1600px;padding:23px 28px}
+.approved-dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px;align-items:start}
+.approved-main-column{min-width:0}
+.approved-hero{min-height:220px;border-radius:16px;background:#e9efe5;overflow:hidden;position:relative;padding:27px 32px;margin:0 0 22px;display:flex;align-items:center}
+.approved-hero .hero-copy{width:56%;position:relative;z-index:2}
+.approved-hero .kicker{color:#46724f;font-size:10px;letter-spacing:1.2px;font-weight:700}
+.approved-hero h2{font-size:31px;line-height:1.12;letter-spacing:-1px;color:#1d3f2b;margin:13px 0 9px}
+.approved-hero .hero-copy p{font-size:12px;line-height:1.6;color:#617465;max-width:340px;margin:0 0 16px}
+.approved-hero .hero-copy button{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 17px;background:var(--approved-forest);color:#fff;border:0;border-radius:7px;font-size:11px;font-weight:700}
+.approved-hero-photo{position:absolute;right:0;top:0;bottom:0;width:48%;background-image:url('/approved-grocery-atlas.jpg');background-size:400% 400%;background-position:0 0;background-repeat:no-repeat}
+.approved-categories{margin:0 0 24px}
+.approved-section-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.approved-section-title h2{font-size:17px;margin:0;color:#233c2b}
+.approved-section-title>button{border:0;background:transparent;color:#47734f;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px}
+.approved-category-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.approved-category{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:120px;padding:10px 6px;background:#fff;border:1px solid var(--approved-line);border-radius:12px;color:#304536;cursor:pointer}
+.approved-category:hover,.approved-category.selected{border-color:#7fa989;background:#f3f8f1}
+.approved-category-photo{display:block;width:100%;height:69px;background-image:url('/approved-grocery-atlas.jpg');background-size:400% 400%;background-repeat:no-repeat;border-radius:7px}
+.approved-category b{font-size:11px;font-weight:700}
+.approved-category>svg{display:none}
+.approved-products{margin:0}
+.approved-products .section-head{margin-bottom:12px}
+.approved-products .section-head h2{font-size:20px;color:#223a2b}
+.approved-products .section-head p:not(.eyebrow){font-size:11px}
+.approved-products .toolbar{margin:12px 0 15px;gap:10px}
+.approved-products .tabs{gap:5px}
+.approved-products .tabs button{border:1px solid transparent;background:transparent;color:#758276;border-radius:20px;padding:7px 12px;font-size:10px}
+.approved-products .tabs button.selected{background:#e8f1e6;color:#2d6240;border-color:#dce9d9}
+.approved-products .tools{gap:8px}
+.approved-products .search{height:36px;border-radius:7px;background:#fff;border:1px solid var(--approved-line)}
+.approved-products .search input{font-size:11px}
+.approved-products .sort{height:36px;background:#fff;border:1px solid var(--approved-line);border-radius:7px;font-size:10px}
+.approved-products .product-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.approved-products .product-card{border:1px solid var(--approved-line);border-radius:11px;background:#fff;overflow:hidden}
+.approved-products .product-image{height:auto;aspect-ratio:1.22/1;background-color:#f7f8f3;overflow:hidden;position:relative}
+.approved-product-photo{background-image:url('/approved-grocery-atlas.jpg');background-size:400% 400%;background-repeat:no-repeat;background-color:#f6f7f2}
+.approved-product-photo img{display:none}
+.approved-product-demo-1{background-position:33.333% 66.667%}
+.approved-product-demo-2{background-position:66.667% 66.667%}
+.approved-product-demo-3{background-position:33.333% 66.667%}
+.approved-product-demo-4{background-position:0 66.667%}
+.approved-product-demo-5{background-position:66.667% 0}
+.approved-product-demo-6{background-position:100% 33.333%}
+.approved-product-demo-7{background-position:66.667% 0}
+.approved-product-demo-8{background-position:33.333% 0}
+.approved-products .product-info{padding:11px}
+.approved-products .product-info>small{font-size:9px;color:#859184}
+.approved-products .product-info h3{font-size:12px;margin:5px 0}
+.approved-products .product-info>p{font-size:10px;color:#899389;margin:0 0 10px}
+.approved-products .buy-row{align-items:center}
+.approved-products .buy-row>div:first-child b{font-size:14px;color:#223a2b}
+.approved-products .buy-row>div:first-child small{font-size:9px;color:#849083}
+.approved-products .add{min-height:32px;padding:6px 10px;background:#eaf2e8;color:#315f3e;border:1px solid #dce8d9;border-radius:6px;font-size:10px}
+.approved-products .quantity{min-height:32px;gap:7px}
+.approved-products .quantity button{width:27px;height:27px;background:#eaf2e8;color:#315f3e}
+.approved-products .heart{background:#fff;width:28px;height:28px;right:8px;top:8px}
+.approved-side-column{display:flex;flex-direction:column;gap:14px;min-width:0}
+.approved-meal-card,.approved-basket-card{background:#fff;border:1px solid var(--approved-line);border-radius:13px;padding:15px}
+.approved-side-head{display:flex;align-items:center;gap:10px}
+.approved-mini-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:#eaf2e8;color:#3c7048}
+.approved-side-head>span:nth-child(2){display:flex;flex-direction:column;gap:3px;flex:1}
+.approved-side-head>span:nth-child(2) b{font-size:12px;color:#2c4032}
+.approved-side-head>span:nth-child(2) small{font-size:9px;color:#8b968b}
+.approved-side-head>button{width:27px;height:27px;border:0;background:#f4f7f1;border-radius:7px;color:#4c7654}
+.approved-meal-photo{height:122px;margin:13px 0 11px;border-radius:9px;background-image:url('/approved-grocery-atlas.jpg');background-size:400% 400%;background-position:100% 100%;background-repeat:no-repeat}
+.approved-meal-card h3{font-size:13px;color:#263c2d;margin:0 0 5px}
+.approved-meal-card>p{font-size:10px;line-height:1.55;color:#849084;margin:0 0 12px}
+.approved-outline-button{width:100%;min-height:36px;border:1px solid #dce8d9;border-radius:7px;background:#f4f8f1;color:#396a45;display:flex;align-items:center;justify-content:center;gap:7px;font-size:10px;font-weight:700}
+.approved-basket-card .approved-side-head{margin-bottom:12px}
+.approved-mini-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #f0f1ec;font-size:10px;color:#687568}
+.approved-mini-line b{font-size:10px;color:#2e4434;white-space:nowrap}
+.approved-empty-basket{display:flex;align-items:center;gap:10px;padding:16px 7px;color:#a0aaa0}
+.approved-empty-basket span{font-size:10px;line-height:1.5;color:#899489}
+.approved-basket-total{display:flex;justify-content:space-between;align-items:center;padding:13px 0 10px;font-size:11px;color:#6f7e70}
+.approved-basket-total b{font-size:16px;color:#223a2b}
+.approved-checkout-button{width:100%;min-height:39px;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:7px;background:var(--approved-forest);color:#fff;font-size:11px;font-weight:700}
+.approved-tip-card{display:flex;gap:10px;padding:13px;background:#edf4e9;border-radius:10px;color:#3d7048}
+.approved-tip-card>span{width:28px;height:28px;display:grid;place-items:center;background:#fff;border-radius:8px}
+.approved-tip-card b{font-size:10px;color:#34583c}
+.approved-tip-card p{font-size:9px;line-height:1.45;color:#718373;margin:4px 0 0}
+.approved-products .empty{background:#fff;border:1px dashed #dbe4d8;border-radius:12px}
+@media(max-width:1150px){.approved-dashboard-grid{grid-template-columns:minmax(0,1fr) 270px;gap:15px}.approved-products .product-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.approved-category-grid{gap:7px}}
+@media(max-width:900px){.approved-dashboard-grid{grid-template-columns:1fr}.approved-side-column{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.approved-tip-card{grid-column:1/-1}.approved-products .product-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.page-wrap{padding:14px 12px}.approved-dashboard-grid{gap:16px}.approved-hero{min-height:210px;padding:19px 17px}.approved-hero .hero-copy{width:62%}.approved-hero h2{font-size:24px}.approved-hero .hero-copy p{font-size:10px;max-width:200px}.approved-hero-photo{width:44%}.approved-category-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.approved-category{min-height:102px;padding:7px 4px}.approved-category-photo{height:58px}.approved-category b{font-size:10px}.approved-side-column{grid-template-columns:1fr}.approved-meal-photo{height:145px}.approved-products .product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.approved-products .product-image{aspect-ratio:1.2/1}.approved-products .product-info{padding:9px}.approved-products .product-info h3{font-size:12px}.approved-products .product-info>p{font-size:10px}.approved-products .buy-row{flex-direction:row;align-items:center}.approved-products .add{min-height:36px}.approved-products .tabs{overflow:auto}.approved-products .toolbar{flex-direction:column}.approved-products .tools{width:100%}.approved-products .search{flex:1}.approved-side-column .approved-basket-card{order:-1}}
