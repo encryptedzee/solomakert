@@ -75,14 +75,19 @@ export function useShopperAccount() {
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
+      setHousehold(null)
+      setHouseholdPreferences(null)
+      setAccountLoading(Boolean(nextSession?.user))
       if (nextSession?.user) {
         // Defer database work outside the auth callback to avoid locking auth state.
         window.setTimeout(() => {
-          loadHousehold(nextSession.user.id).catch(e => setAccountError(e instanceof Error ? e.message : 'Could not load your household.'))
+          if (!alive) return
+          loadHousehold(nextSession.user.id)
+            .catch(e => { if (alive) setAccountError(e instanceof Error ? e.message : 'Could not load your household.') })
+            .finally(() => { if (alive) setAccountLoading(false) })
         }, 0)
       } else {
-        setHousehold(null)
-        setHouseholdPreferences(null)
+        setAccountLoading(false)
       }
     })
     return () => {
