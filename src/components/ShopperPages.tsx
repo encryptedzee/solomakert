@@ -406,6 +406,9 @@ export default function ShopperPages(props: Props) {
       window.location.assign(result.paymentUrl)
     } catch (error) {
       setPaymentError(error instanceof Error ? error.message : 'The secure payment session could not be started. Your unpaid checkout remains saved.')
+      // A new key allows retry only after a definitive failed attempt. An
+      // uncertain provider attempt is still blocked server-side while pending.
+      setPaymentIdempotencyKey(crypto.randomUUID())
       setPaymentSubmitting(false)
     }
   }
