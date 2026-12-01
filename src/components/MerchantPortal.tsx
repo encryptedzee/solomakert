@@ -19,6 +19,7 @@ type OrderRow = Database['public']['Tables']['merchant_orders']['Row']
 type OrderItemRow = Database['public']['Tables']['merchant_order_items']['Row']
 type DeliveryRow = Database['public']['Tables']['delivery_jobs']['Row']
 type IntegrationRow = Database['public']['Tables']['retailer_integrations']['Row']
+type StorefrontRow = Database['public']['Tables']['merchant_storefronts']['Row']
 type MemberRow = Database['public']['Tables']['retailer_memberships']['Row']
 type MerchantRole = MemberRow['role']
 
@@ -225,6 +226,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [products, setProducts] = useState<ProductWithCatalog[]>([])
   const [orders, setOrders] = useState<OrderWithRelations[]>([])
   const [integrations, setIntegrations] = useState<IntegrationRow[]>([])
+  const [storefront,setStorefront] = useState<StorefrontRow|null>(null)
   const [apiKeys,setApiKeys] = useState<Array<{id:string;key_prefix:string;label:string;scopes:string[];created_at:string;last_used_at:string|null;expires_at:string|null;revoked_at:string|null}>>([])
   const [apiKeyLabel,setApiKeyLabel] = useState('Primary POS connection')
   const [issuedApiKey,setIssuedApiKey] = useState('')
@@ -241,6 +243,15 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [businessEmail, setBusinessEmail] = useState('')
   const [businessCity, setBusinessCity] = useState('Dar es Salaam')
   const [businessAddress, setBusinessAddress] = useState('')
+  const [storefrontTagline,setStorefrontTagline] = useState('')
+  const [storefrontAbout,setStorefrontAbout] = useState('')
+  const [storefrontLogoUrl,setStorefrontLogoUrl] = useState('')
+  const [storefrontCoverUrl,setStorefrontCoverUrl] = useState('')
+  const [storefrontWebsiteUrl,setStorefrontWebsiteUrl] = useState('')
+  const [storefrontPublicPhone,setStorefrontPublicPhone] = useState('')
+  const [storefrontPublicEmail,setStorefrontPublicEmail] = useState('')
+  const [storefrontBusy,setStorefrontBusy] = useState(false)
+
   const [onboardingBusy, setOnboardingBusy] = useState(false)
 
   const [productName, setProductName] = useState('')
@@ -329,13 +340,14 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (quiet) setRefreshing(true); else setDataLoading(true)
     setMessage('')
     try {
-      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult] = await Promise.all([
+      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, storefrontResult] = await Promise.all([
         supabase.from('stores').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
         supabase.from('retailer_products').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }),
         supabase.from('merchant_orders').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }).limit(100),
         supabase.from('retailer_integrations').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }),
         supabase.from('retailer_memberships').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
         supabase.from('merchant_subscriptions').select('*').eq('retailer_id', retailer.id).maybeSingle(),
+        supabase.from('merchant_storefronts').select('*').eq('retailer_id', retailer.id).maybeSingle(),
       ])
       for (const result of [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult]) if (result.error) throw result.error
       const storeRows = storeResult.data ?? []
@@ -381,6 +393,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       setMembers(memberResult.data ?? [])
       setDrivers((memberResult.data ?? []).filter(item => item.role === 'driver' && item.status === 'active'))
       setSubscription(subscriptionResult.data)
+      setStorefront(storefrontResult.data)
       if (retailer.status === 'active') {
         const from = new Date(Date.now() - 30 * 86400000).toISOString()
         const to = new Date().toISOString()
@@ -638,6 +651,48 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     }
   }
 
+  async function saveStorefrontProfile(event: React.FormEvent) {
+    event.preventDefault()
+    const client = supabase
+    if (!client || !retailer || !storefront) return
+    for (const url of [storefrontLogoUrl,storefrontCoverUrl,storefrontWebsiteUrl]) {
+      if (url.trim() && !/^https:\/\//i.test(url.trim())) {
+        setMessage('Storefront links and image URLs must use HTTPS.')
+        return
+      }
+    }
+    setStorefrontBusy(true)
+    setMessage('')
+    try {
+      const { data, error } = await client.from('merchant_storefronts').update({
+        tagline: storefrontTagline.trim() || null,
+        about: storefrontAbout.trim() || null,
+        logo_url: storefrontLogoUrl.trim() || null,
+        cover_image_url: storefrontCoverUrl.trim() || null,
+        website_url: storefrontWebsiteUrl.trim() || null,
+        public_phone: storefrontPublicPhone.trim() || null,
+        public_email: storefrontPublicEmail.trim() || null,
+      }).eq('id',storefront.id).eq('retailer_id',retailer.id).select('*').single()
+      if (error || !data) throw error ?? new Error('Storefront profile was not saved.')
+      const { data: updatedRetailer, error: retailerError } = await client.from('retailers').update({
+        description: storefrontAbout.trim() || null,
+        website_url: storefrontWebsiteUrl.trim() || null,
+        logo_url: storefrontLogoUrl.trim() || null,
+        cover_image_url: storefrontCoverUrl.trim() || null,
+        public_phone: storefrontPublicPhone.trim() || null,
+        public_email: storefrontPublicEmail.trim() || null,
+      }).eq('id',retailer.id).select('*').single()
+      if (retailerError) throw retailerError
+      setStorefront(data)
+      if (updatedRetailer) setAccounts(old => old.map(account => account.retailer.id === updatedRetailer.id ? { ...account, retailer: updatedRetailer } : account))
+      setMessage('Storefront profile saved. It remains private until Solo Basket verifies and publishes the business.')
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setStorefrontBusy(false)
+    }
+  }
+
   async function updateOrder(order: OrderWithRelations, nextStatus: string) {
     if (!supabase) return
     setMessage('')
@@ -720,6 +775,16 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     else setMessage(error.message)
   }
 
+  useEffect(() => {
+    if (!storefront) return
+    setStorefrontTagline(storefront.tagline ?? '')
+    setStorefrontAbout(storefront.about ?? '')
+    setStorefrontLogoUrl(storefront.logo_url ?? '')
+    setStorefrontCoverUrl(storefront.cover_image_url ?? '')
+    setStorefrontWebsiteUrl(storefront.website_url ?? '')
+    setStorefrontPublicPhone(storefront.public_phone ?? '')
+    setStorefrontPublicEmail(storefront.public_email ?? '')
+  }, [storefront?.id])
   useEffect(() => { if (tab === 'recipes') void loadRecipes() }, [tab, retailer?.id])
   async function publishRecipe(recipe: Database['public']['Tables']['recipes']['Row']) {
     if (!supabase || !retailer || retailer.status !== 'active') return
@@ -1007,7 +1072,24 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
           </article>)}</div> : <EmptyState icon={ShoppingBag} title="No orders in this view" detail="When a shopper submits a paid order, it will appear here with the basket, payment state and processing actions."/>}</section>
         </div>}
 
-        {tab === 'storefront' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Public storefront</h2><p>Your own business presence inside the Solo Basket marketplace</p></div><Badge tone={retailer.status === 'active' ? 'green' : 'amber'}>{retailer.status === 'active' ? 'Eligible for publishing' : 'Private draft'}</Badge></div>
+        {tab === 'storefront' && <div className="merchant-view">
+          <section className="merchant-panel">
+            <div className="merchant-panel-head"><div><h2>Storefront identity</h2><p>Give shoppers the information and business image they will see when your store is approved.</p></div><Badge tone={storefront?.is_published ? 'green' : 'amber'}>{storefront?.is_published ? 'Published' : 'Private draft'}</Badge></div>
+            <form className="merchant-form" onSubmit={saveStorefrontProfile}>
+              <div className="merchant-form-grid">
+                <label>Storefront name<input value={storefront?.display_name ?? retailer.name} disabled/></label>
+                <label>Short tagline<input value={storefrontTagline} onChange={event=>setStorefrontTagline(event.target.value)} maxLength={140} placeholder="A short line about your business"/></label>
+                <label>Public phone<input value={storefrontPublicPhone} onChange={event=>setStorefrontPublicPhone(event.target.value)} placeholder="+255…"/></label>
+                <label>Public email<input type="email" value={storefrontPublicEmail} onChange={event=>setStorefrontPublicEmail(event.target.value)} placeholder="orders@business.com"/></label>
+                <label>Website URL<input type="url" value={storefrontWebsiteUrl} onChange={event=>setStorefrontWebsiteUrl(event.target.value)} placeholder="https://…"/></label>
+                <label>Logo image URL<input type="url" value={storefrontLogoUrl} onChange={event=>setStorefrontLogoUrl(event.target.value)} placeholder="https://…"/></label>
+                <label className="wide">Cover image URL<input type="url" value={storefrontCoverUrl} onChange={event=>setStorefrontCoverUrl(event.target.value)} placeholder="https://…"/></label>
+              </div>
+              <label>About your business<textarea rows={4} value={storefrontAbout} onChange={event=>setStorefrontAbout(event.target.value)} maxLength={1500} placeholder="Describe what you sell, who you serve and what shoppers can expect."/></label>
+              <button className="merchant-primary" disabled={storefrontBusy || !storefront}>{storefrontBusy ? 'Saving storefront…' : 'Save storefront profile'} <Check size={15}/></button>
+              <small className="merchant-field-help">Only HTTPS links are accepted. A saved profile is not automatically published; Solo Basket verification is required first.</small>
+            </form>
+          </section><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Public storefront</h2><p>Your own business presence inside the Solo Basket marketplace</p></div><Badge tone={retailer.status === 'active' ? 'green' : 'amber'}>{retailer.status === 'active' ? 'Eligible for publishing' : 'Private draft'}</Badge></div>
           <div className="merchant-storefront-preview"><div className="merchant-storefront-cover">{retailer.cover_image_url ? <img src={retailer.cover_image_url} alt="Business cover"/> : <Store size={35}/>}</div><span className="merchant-storefront-logo">{retailer.logo_url ? <img src={retailer.logo_url} alt="Business logo"/> : retailer.name.slice(0,1)}</span><h2>{retailer.name}</h2><p>{retailer.description || 'Add a description to tell shoppers what makes your business useful.'}</p><small>{retailer.merchant_type.replaceAll('_',' ')} · {stores.length} locations · {publishedProducts.length} published listings</small></div>
         </section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Storefront guidelines</h2><p>What shoppers will see after publication</p></div></div><div className="merchant-guidelines"><div><Check size={16}/><span><b>Product-led discovery</b><small>Products, menus and categories are searchable.</small></span></div><div><Check size={16}/><span><b>Business identity</b><small>Clear name, contact details and business category.</small></span></div><div><Check size={16}/><span><b>Honest availability</b><small>Only publish current prices and supported stock information.</small></span></div><div><ShieldCheck size={16}/><span><b>Verified seller access</b><small>Public visibility follows business activation.</small></span></div></div></section></div>
         </div>}
