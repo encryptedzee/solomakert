@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 import { X, LockKeyhole, Mail, UserRound } from 'lucide-react'
 
 type Props = {
@@ -8,6 +9,7 @@ type Props = {
 }
 
 export default function AccountDialog({ onClose, onSignIn, onSignUp }: Props) {
+  const dialogRef = useDialogAccessibility<HTMLElement>(true)
   const [mode, setMode] = useState<'signin' | 'signup'>('signup')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -35,7 +37,7 @@ export default function AccountDialog({ onClose, onSignIn, onSignUp }: Props) {
   }
 
   return <div className="account-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-    <section className="account-dialog" role="dialog" aria-modal="true" aria-labelledby="account-title">
+    <section ref={dialogRef} className="account-dialog" role="dialog" aria-modal="true" aria-labelledby="account-title">
       <button className="account-close" onClick={onClose} aria-label="Close account dialog"><X size={18}/></button>
       <span className="account-icon"><LockKeyhole size={20}/></span>
       <p className="eyebrow">YOUR SOLO BASKET ACCOUNT</p>
