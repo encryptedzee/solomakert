@@ -28,6 +28,8 @@ export type MealIngredient = {
   name: string
   quantity: number
   unit: string
+  product_id?: string
+  is_optional?: boolean
 }
 
 export type PlannedMealRecord = {
