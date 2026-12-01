@@ -25,7 +25,7 @@ const readInitialBasketOwner=()=>readStoreBasketSnapshot()?.ownerUserId??readBas
 export default function App(){
 const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basketByStoreId,setBasketByStoreId]=useState<Record<string,Record<string,number>>>(readInitialStoreBaskets),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketIdsByStore,setBasketIdsByStore]=useState<Record<string,string>>({}),[syncMessage,setSyncMessage]=useState('');
-const [activePage,setActivePage]=useState<ShopperPage>('home');
+const [activePage,setActivePage]=useState<ShopperPage>('marketplace');
 const [analyticsSessionId]=useState(()=>{try{const key='solo-basket:analytics-session:v1';const existing=window.sessionStorage.getItem(key);if(existing&&/^[0-9a-f-]{36}$/i.test(existing))return existing;const created=crypto.randomUUID();window.sessionStorage.setItem(key,created);return created;}catch{return crypto.randomUUID();}});
 const [isMerchantRoute,setIsMerchantRoute]=useState(()=>window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
 const [mealPlans,setMealPlans]=useState<MealPlanRecord[]>(()=>readGuestMealPlans());
@@ -374,13 +374,13 @@ if(isMerchantRoute)return <MerchantPortal onExit={()=>{window.history.pushState(
 return <div className="app-shell">
 <div className="sr-only" aria-live="polite" aria-atomic="true">Basket contains {count} items with a subtotal of {money(subtotal)}.</div>
 <aside className="sidebar">
-  <a className="brand" href="#" onClick={event=>{event.preventDefault();setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('home');}}>
+  <a className="brand" href="#" onClick={event=>{event.preventDefault();setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('marketplace');}}>
     <span className="brand-mark"><ShoppingBasket size={25}/></span>
     <span className="brand-copy"><b>Solo Basket</b><small>Shop Smart. Live Better.</small></span>
   </a>
   <nav className="approved-sidebar-nav" aria-label="Main navigation">
-    <button className={activePage==='home'?'nav-link active':'nav-link'} onClick={()=>{setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('home')}}><House size={19}/>Home</button>
     <button className={activePage==='marketplace'?'nav-link active':'nav-link'} onClick={()=>goToPage('marketplace')}><Store size={19}/>Marketplace</button>
+    <button className={activePage==='home'?'nav-link active':'nav-link'} onClick={()=>{setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('home')}}><ShoppingBasket size={19}/>Groceries</button>
     <button className={activePage==='shop'?'nav-link active':'nav-link'} onClick={()=>{setSavedOnly(false);setShowAllProducts(true);goToPage('shop')}}><ShoppingBasket size={19}/>Shop</button>
     <button className={activePage==='plan'?'nav-link active':'nav-link'} onClick={()=>goToPage('plan')}><CalendarDays size={19}/>Meal Planner</button>
     <button className={activePage==='basket'?'nav-link active':'nav-link'} onClick={()=>goToPage('basket')}><ShoppingBasket size={19}/>My Basket <i>{count}</i></button>
@@ -416,10 +416,11 @@ return <div className="app-shell">
     <div className="approved-dashboard-grid">
       <div className="approved-main-column">
         <section className="hero approved-hero">
-          <div className="approved-hero-photo" role="img" aria-label="Fresh groceries in a market basket"/>
-          <div className="hero-copy"><h1>Fresh Groceries<br/>Delivered to Your Door</h1><p>Shop smart, save more, live healthier</p><button onClick={()=>document.getElementById('products-section')?.scrollIntoView({behavior:'smooth'})}>Start Shopping <ArrowRight size={17}/></button></div>
+          <div className="approved-hero-photo" role="img" aria-label="Fresh produce display inside a supermarket"/>
+          <div className="hero-copy"><span className="approved-supermarket-kicker">THE SOLO BASKET SUPERMARKET</span><h1>Your supermarket,<br/>made simpler.</h1><p>Fresh produce, household essentials and everyday favourites — all in one basket.</p><button onClick={()=>document.getElementById('products-section')?.scrollIntoView({behavior:'smooth'})}>Shop supermarket <ArrowRight size={17}/></button></div>
         </section>
         <section className="approved-categories">
+          <div className="approved-section-title"><div><h2>Shop by department</h2><p>Find what you need, one aisle at a time.</p></div><button onClick={()=>{setCategory('All items');setSavedOnly(false);setShowAllProducts(true);}}>View all departments <ArrowRight size={14}/></button></div>
           <div className="approved-category-grid">
             {[{name:'Fruits & Vegetables',filter:'Fresh produce',sprite:1},{name:'Dairy & Eggs',filter:'Dairy & eggs',sprite:2},{name:'Pantry Essentials',filter:'Pantry',sprite:3},{name:'Beverages',filter:'Beverages',sprite:4},{name:'Snacks & Treats',filter:'Snacks & treats',sprite:5},{name:'Household',filter:'Household',sprite:6}].map(item=><button key={item.name} className={category===item.filter?'approved-category selected':'approved-category'} onClick={()=>{setCategory(item.filter);setSavedOnly(false);setShowAllProducts(true);}}><span className="approved-category-photo" style={{backgroundPosition:(((item.sprite-1)/5)*100)+'% center'}}/><b>{item.name}</b></button>)}
             <button className="approved-category more-category" onClick={()=>{setCategory('All items');setSavedOnly(false);setShowAllProducts(true);}}><span className="category-more-icon"><b>••</b><b>••</b></span><b>More</b></button>
