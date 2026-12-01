@@ -821,3 +821,10 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:10px 3px;colo
 .merchant-entry-link{display:inline-flex;align-items:center;gap:7px;border:1px solid #d7e5d9;background:#fff;color:#276b46;border-radius:8px;padding:8px 11px;font:700 10px Arial,sans-serif;cursor:pointer;white-space:nowrap}
 .merchant-entry-link:hover{background:#edf6ee;border-color:#afd1b6}
 @media(max-width:600px){.merchant-entry-link{width:100%;justify-content:center}}
+
+/* Shopper analytics consent */
+.workspace-consent-toggle{display:flex;align-items:flex-start;gap:12px;margin:18px 0;padding:15px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:var(--surface-soft,#f8faf9);cursor:pointer}
+.workspace-consent-toggle input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--accent,#176b50);flex:0 0 auto}
+.workspace-consent-toggle span{display:grid;gap:6px}
+.workspace-consent-toggle b{font-size:14px;line-height:1.4}
+.workspace-consent-toggle small{font-size:12px;line-height:1.55;color:var(--muted,#667085)}
