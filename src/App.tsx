@@ -61,7 +61,7 @@ useEffect(()=>{
   return()=>window.clearTimeout(timer);
 },[basket,basketId,basketReady,signedIn,account.session?.user.id]);
 
-const filtered=useMemo(()=>{const list=products.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())));return sort?[...list].sort((a,b)=>a.price-b.price):list},[category,query,sort,savedOnly,saved]);
+const filtered=useMemo(()=>{const list=products.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return sort?[...list].sort((a,b)=>a.price-b.price):list},[category,query,sort,savedOnly,saved]);
 const basketItems=products.filter(p=>(basket[p.id]??0)>0),count=Object.values(basket).reduce((a,b)=>a+b,0),subtotal=basketItems.reduce((a,p)=>a+p.price*basket[p.id],0);
 const qty=(id:number,d:number)=>setBasket(old=>{const next={...old,[id]:Math.min(99,Math.max(0,(old[id]??0)+d))};if(!next[id])delete next[id];return next});
 const toggleSaved=(id:number)=>setSaved(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
