@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import AccountDialog from './components/AccountDialog';
 import HouseholdDialog from './components/HouseholdDialog';
 import {useShopperAccount} from './lib/useShopperAccount';
-import {readBasketSnapshot,writeBasketSnapshot} from './lib/basketStorage';
+import {readBasketSnapshot,readStoreBasketSnapshot,writeStoreBasketSnapshot} from './lib/basketStorage';
 import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings,Store,ClipboardList} from 'lucide-react';
 import { products as sampleProducts } from './data/catalogue';
 import { useShopperCatalogue } from './data/useShopperCatalogue';
@@ -13,16 +13,34 @@ import type { MealPlanRecord, PlannedMealRecord } from './lib/useShopperAccount'
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 const GUEST_MEAL_PLANS_KEY='solo-basket:guest-meal-plans:v1';
 const readGuestMealPlans=():MealPlanRecord[]=>{try{const value=JSON.parse(window.localStorage.getItem(GUEST_MEAL_PLANS_KEY)??'[]') as unknown;return Array.isArray(value)?value as MealPlanRecord[]:[]}catch{return[]}};
+const readInitialStoreBaskets=():Record<string,Record<string,number>>=>{
+  const current=readStoreBasketSnapshot();
+  if(current)return current.baskets;
+  const legacy=readBasketSnapshot();
+  return legacy?.basket?{'__sample__':legacy.basket}:{};
+};
+const readInitialBasketOwner=()=>readStoreBasketSnapshot()?.ownerUserId??readBasketSnapshot()?.ownerUserId??null;
 export default function App(){
-const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<string,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
-const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketId,setBasketId]=useState<string|null>(null),[syncMessage,setSyncMessage]=useState('');
+const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basketByStoreId,setBasketByStoreId]=useState<Record<string,Record<string,number>>>(readInitialStoreBaskets),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
+const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketIdsByStore,setBasketIdsByStore]=useState<Record<string,string>>({}),[syncMessage,setSyncMessage]=useState('');
 const [activePage,setActivePage]=useState<ShopperPage>('home');
 const [isMerchantRoute,setIsMerchantRoute]=useState(()=>window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
 const [mealPlans,setMealPlans]=useState<MealPlanRecord[]>(()=>readGuestMealPlans());
-const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(()=>readBasketSnapshot()?.ownerUserId??null);
+const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(readInitialBasketOwner);
 const account=useShopperAccount();
 const liveCatalogue=useShopperCatalogue();
 const catalogueProducts=liveCatalogue.catalogue?.products.length?liveCatalogue.catalogue.products:sampleProducts;
+const productsByStore=liveCatalogue.catalogue?.productsByStore??{};
+const storeProductsById:Record<string,typeof sampleProducts>=liveCatalogue.catalogue?.stores.length?productsByStore:{'__sample__':sampleProducts};
+const currentBasketKey=liveCatalogue.selectedStoreId??'__sample__';
+const basket=basketByStoreId[currentBasketKey]??{};
+const setBasket=(update:Record<string,number>|((previous:Record<string,number>)=>Record<string,number>))=>{
+  setBasketByStoreId(previous=>({...previous,[currentBasketKey]:typeof update==='function'?update(previous[currentBasketKey]??{}):update}));
+};
+const basketId=basketIdsByStore[currentBasketKey]??null;
+const setBasketId=(id:string|null)=>{
+  setBasketIdsByStore(previous=>{const next={...previous};if(id)next[currentBasketKey]=id;else delete next[currentBasketKey];return next;});
+};
 const catalogueIsLive=liveCatalogue.catalogue?.source==='retailer';
 const signedIn=Boolean(account.session?.user);
 useEffect(()=>{
@@ -113,37 +131,99 @@ useEffect(()=>{if(signedIn&&!account.accountLoading&&!account.household)setShowH
 useEffect(()=>{
   if(account.accountLoading)return;
   if(!signedIn){
-    if(snapshotOwnerId!==null){setBasket({});setBasketId(null);setSnapshotOwnerId(null);writeBasketSnapshot({ownerUserId:null,basket:{}});}
+    if(snapshotOwnerId!==null){
+      setBasketByStoreId({});
+      setBasketIdsByStore({});
+      setSnapshotOwnerId(null);
+      writeStoreBasketSnapshot({ownerUserId:null,baskets:{}});
+    }
     setBasketReady(true);
     return;
   }
   if(!account.household||!account.session?.user)return;
   let cancelled=false;
   setBasketReady(false);
-  account.restoreBasket(catalogueProducts,liveCatalogue.selectedStoreId).then(restored=>{
-    if(cancelled||!restored)return;
-    const snapshot=readBasketSnapshot();
-    const belongsToGuest=snapshot?.ownerUserId===null;
-    const belongsToThisAccount=snapshot?.ownerUserId===account.session!.user.id;
-    const merged={...restored.basket};
-    if(belongsToGuest){
-      for(const [id,quantity] of Object.entries(snapshot?.basket??{})){
-        const productId=String(id);
-        merged[productId]=Math.min(99,(merged[productId]??0)+quantity);
+  account.loadStoreBaskets(productsByStore).then(async restored=>{
+    if(cancelled)return;
+    const local=readStoreBasketSnapshot();
+    const userId=account.session!.user.id;
+    const localBelongsToGuest=local?.ownerUserId===null;
+    const localBelongsToThisAccount=local?.ownerUserId===userId;
+    const merged:Record<string,Record<string,number>>={...restored.baskets};
+    const localCanBeUsed=localBelongsToGuest||localBelongsToThisAccount;
+    if(localCanBeUsed&&local){
+      for(const [storeId,quantities] of Object.entries(local.baskets)){
+        const availableProducts=productsByStore[storeId]??[];
+        const valid=Object.fromEntries(Object.entries(quantities).filter(([productId])=>
+          availableProducts.some(product=>product.id===productId&&Boolean(product.retailerProductId))
+        ));
+        if(!Object.keys(valid).length)continue;
+        if(localBelongsToThisAccount){
+          merged[storeId]=valid;
+        }else{
+          const target={...(merged[storeId]??{})};
+          for(const [productId,quantity] of Object.entries(valid)){
+            target[productId]=Math.min(99,(target[productId]??0)+quantity);
+          }
+          merged[storeId]=target;
+        }
       }
     }
-    // A snapshot owned by another account is never imported into this account.
-    if(!belongsToThisAccount&&!belongsToGuest&&snapshot?.ownerUserId){
-      setSyncMessage('Loaded your saved account basket.');
+    const ids={...restored.basketIds};
+    if(localBelongsToGuest){
+      for(const [storeId,quantities] of Object.entries(merged)){
+        const productList=productsByStore[storeId]??[];
+        if(!productList.length||!Object.values(quantities).some(quantity=>quantity>0)||ids[storeId])continue;
+        const created=await account.restoreBasket(productList,storeId);
+        if(created)ids[storeId]=created.basketId;
+      }
     }
-    setBasketId(restored.basketId);
-    setSnapshotOwnerId(account.session!.user.id);
-    writeBasketSnapshot({ownerUserId:account.session!.user.id,basket:merged});
-    setBasket(merged);
+    if(cancelled)return;
+    setBasketIdsByStore(ids);
+    setBasketByStoreId(merged);
+    setSnapshotOwnerId(userId);
     setBasketReady(true);
-  }).catch(error=>{if(!cancelled){setSyncMessage(error instanceof Error?error.message:'Could not restore your basket.');setBasketReady(true);}});
-  return()=>{cancelled=true;};
-},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,catalogueProducts,liveCatalogue.selectedStoreId]);
+  }).catch(error=>{
+    if(!cancelled){
+      setSyncMessage(error instanceof Error?error.message:'Could not restore your store baskets.');
+      setBasketReady(true);
+    }
+  });
+  return()=>{cancelled=true};
+},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,productsByStore]);
+
+useEffect(()=>{
+  if(basketReady)writeStoreBasketSnapshot({ownerUserId:snapshotOwnerId,baskets:basketByStoreId});
+},[basketByStoreId,basketReady,snapshotOwnerId]);
+
+useEffect(()=>{
+  if(!signedIn||!basketReady||!account.session?.user)return;
+  const userId=account.session.user.id;
+  const timer=window.setTimeout(()=>{
+    const saveAll=async()=>{
+      const nextIds={...basketIdsByStore};
+      for(const [storeId,quantities] of Object.entries(basketByStoreId)){
+        if(!/^[0-9a-f-]{36}$/i.test(storeId)||!Object.values(quantities).some(quantity=>quantity>0))continue;
+        const productList=productsByStore[storeId]??[];
+        if(!productList.length)continue;
+        let id=nextIds[storeId];
+        if(!id){
+          const restored=await account.restoreBasket(productList,storeId);
+          if(!restored)continue;
+          id=restored.basketId;
+          nextIds[storeId]=id;
+        }
+        await account.persistBasket(id,quantities,productList);
+      }
+      setBasketIdsByStore(nextIds);
+      setSnapshotOwnerId(userId);
+    };
+    saveAll().catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not save all store baskets.'));
+  },450);
+  return()=>window.clearTimeout(timer);
+},[basketByStoreId,basketIdsByStore,basketReady,signedIn,account.session?.user.id,productsByStore]);
+
+
 useEffect(()=>{if(basketReady)writeBasketSnapshot({ownerUserId:snapshotOwnerId,basket});},[basket,basketReady,snapshotOwnerId]);
 useEffect(()=>{
   if(!signedIn||!basketReady||!basketId||!account.session?.user)return;
