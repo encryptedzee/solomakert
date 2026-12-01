@@ -258,6 +258,62 @@ export function useShopperAccount() {
     return { basketId, basket: restored }
   }, [household, session])
 
+  const loadStoreBaskets = useCallback(async (productsByStore: Record<string, ShopperProduct[]>) => {
+    if (!supabase || !session?.user || !household) {
+      return { basketIds: {} as Record<string, string>, baskets: {} as Record<string, Record<string, number>> }
+    }
+    const storeIds = Object.keys(productsByStore).filter(id => /^[0-9a-f-]{36}$/i.test(id))
+    if (!storeIds.length) {
+      return { basketIds: {} as Record<string, string>, baskets: {} as Record<string, Record<string, number>> }
+    }
+
+    const { data: basketRows, error: basketError } = await supabase
+      .from('baskets')
+      .select('id, store_id, updated_at')
+      .eq('household_id', household.id)
+      .eq('status', 'draft')
+      .in('store_id', storeIds)
+      .order('updated_at', { ascending: false })
+    if (basketError) throw basketError
+
+    const latestByStore = new Map<string, { id: string; store_id: string }>()
+    for (const row of basketRows ?? []) {
+      if (row.store_id && !latestByStore.has(row.store_id)) {
+        latestByStore.set(row.store_id, { id: row.id, store_id: row.store_id })
+      }
+    }
+    const chosen = Array.from(latestByStore.values())
+    const basketIds = Object.fromEntries(chosen.map(row => [row.store_id, row.id]))
+    if (!chosen.length) return { basketIds, baskets: {} as Record<string, Record<string, number>> }
+
+    const { data: itemRows, error: itemError } = await supabase
+      .from('basket_items')
+      .select('basket_id, client_product_key, product_id, retailer_product_id, product_name_snapshot, quantity')
+      .in('basket_id', chosen.map(row => row.id))
+    if (itemError) throw itemError
+
+    const storeByBasketId = new Map(chosen.map(row => [row.id, row.store_id]))
+    const baskets: Record<string, Record<string, number>> = {}
+    for (const row of itemRows ?? []) {
+      const storeId = storeByBasketId.get(row.basket_id)
+      if (!storeId) continue
+      const products = productsByStore[storeId] ?? []
+      const product = products.find(item =>
+        (row.client_product_key && item.id === row.client_product_key)
+        || (row.retailer_product_id && item.retailerProductId === row.retailer_product_id)
+        || (row.product_id && item.productId === row.product_id)
+        || (!row.client_product_key && !row.product_id && !row.retailer_product_id
+          && item.name === row.product_name_snapshot)
+      )
+      if (product) {
+        const current = baskets[storeId] ?? {}
+        current[product.id] = Math.min(99, (current[product.id] ?? 0) + Number(row.quantity))
+        baskets[storeId] = current
+      }
+    }
+    return { basketIds, baskets }
+  }, [household, session])
+
   const persistBasket = useCallback(async (
     basketId: string,
     basket: Record<string, number>,
@@ -376,7 +432,7 @@ export function useShopperAccount() {
 
   return {
     session, household, householdPreferences, accountLoading, accountError, setAccountError,
-    signIn, signUp, signOut, saveHousehold, loadSavedItems, saveItem, removeSavedItem, restoreBasket, persistBasket,
+    signIn, signUp, signOut, saveHousehold, loadSavedItems, saveItem, removeSavedItem, restoreBasket, loadStoreBaskets, persistBasket,
     loadMealPlans, createMealPlan, savePlannedMeal, removePlannedMeal, saveProfileSettings,
   }
 }
