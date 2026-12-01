@@ -8,19 +8,18 @@ alter table public.retailers
   add column if not exists support_email text,
   add column if not exists onboarding_completed_at timestamptz;
 
-do $function$
-begin
+do 'begin
   if not exists (
     select 1 from pg_constraint
-    where conrelid = 'public.retailers'::regclass
-      and conname = 'retailers_merchant_type_check'
+    where conrelid = ''public.retailers''::regclass
+      and conname = ''retailers_merchant_type_check''
   ) then
     alter table public.retailers
       add constraint retailers_merchant_type_check
-      check (merchant_type in ('supermarket', 'grocery_store', 'restaurant', 'prepared_food', 'retail_store', 'other'));
+      check (merchant_type in (''supermarket'', ''grocery_store'', ''restaurant'', ''prepared_food'', ''retail_store'', ''other''));
   end if;
 end
-$function$;
+';
 
 -- Orders are created only by the server-side RPC after revalidating the basket
 -- against the selected merchant's currently published prices.
@@ -173,13 +172,12 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
-  select exists (
+as '  select exists (
     select 1 from public.delivery_jobs d
     where d.order_id = p_order_id
       and d.assigned_driver_user_id = (select auth.uid())
   );
-$;
+';
 revoke all on function private.is_assigned_delivery_driver(uuid) from public, anon;
 grant execute on function private.is_assigned_delivery_driver(uuid) to authenticated;
 
@@ -896,13 +894,12 @@ to authenticated;
 
 -- Realtime publication is optional during local development; add tables when the
 -- Supabase publication exists. Duplicate publication entries are harmless.
-do $function$
-begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+do 'begin
+  if exists (select 1 from pg_publication where pubname = ''supabase_realtime'') then
     begin alter publication supabase_realtime add table public.merchant_orders; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.merchant_order_status_events; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.delivery_jobs; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.delivery_location_updates; exception when duplicate_object then null; end;
   end if;
 end
-$function$;
+';
