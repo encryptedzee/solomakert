@@ -282,7 +282,6 @@ Deno.serve(async (req: Request) => {
         currency_code: "TZS",
         amount: paymentAmount,
         idempotency_key: idempotencyKey,
-        settlement_split_snapshot: settlementSplitSnapshot,
       })
       .select("id")
       .single();
@@ -302,6 +301,26 @@ Deno.serve(async (req: Request) => {
       }
       throw insertError;
     }
+
+    const { error: auditError } = await admin
+      .from("payment_settlement_split_audits")
+      .insert({
+        payment_intent_id: intent.id,
+        settlement_split_snapshot: settlementSplitSnapshot,
+      });
+    if (auditError) {
+      await admin.from("platform_payment_intents").update({
+        status: "failed",
+        failure_code: "SETTLEMENT_AUDIT_FAILED",
+        failure_message: "The merchant settlement split could not be recorded safely.",
+        updated_at: new Date().toISOString(),
+      }).eq("id", intent.id);
+      return reply(503, {
+        code: "SETTLEMENT_AUDIT_FAILED",
+        error: "The merchant settlement details could not be recorded. No payment session was started.",
+      });
+    }
+
 
     const paymentOptions = requestedMethod === "mobile_money" ? "mobilemoneytanzania" : "card";
     const redirectUrl = new URL(FLW_REDIRECT_URL);
