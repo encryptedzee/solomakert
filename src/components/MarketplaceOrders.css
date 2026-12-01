@@ -355,3 +355,7 @@
 .checkout-created b{font-size:10px;color:#2c6340}
 .checkout-created span{font-size:9px;line-height:1.45;color:#5f7c66}
 .checkout-created small{font-size:8px;line-height:1.5;color:#7d8f7f}
+
+
+.workspace-menu-item-label,.workspace-customise-label{display:inline-flex;align-items:center;width:max-content;max-width:100%;margin:2px 5px 4px 0;padding:4px 7px;border-radius:30px;background:#f1f6f0;color:#47734f;font-size:8px;font-weight:750;letter-spacing:.15px}
+.workspace-customise-label{background:#f8f3e8;color:#947444}
