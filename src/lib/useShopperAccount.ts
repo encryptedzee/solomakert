@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { supabase } from './supabase'
+
+export type ShopperProduct = {
+  id: number
+  name: string
+  price: number
+  unit: string
+}
+
+export type HouseholdProfile = {
+  id: string
+  display_name: string
+  household_size: number | null
+  city: string | null
+  region: string | null
+}
+
+export function useShopperAccount() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [household, setHousehold] = useState<HouseholdProfile | null>(null)
+  const [accountLoading, setAccountLoading] = useState(Boolean(supabase))
+  const [accountError, setAccountError] = useState<string | null>(null)
+
+  const loadHousehold = useCallback(async (userId: string) => {
+    if (!supabase) return null
+    const { data, error } = await supabase
+      .from('households')
+      .select('id, display_name, household_size, city, region')
+      .eq('user_id', userId)
+      .maybeSingle()
+    if (error) throw error
+    setHousehold(data)
+    return data
+  }, [])
+
+  useEffect(() => {
+    if (!supabase) {
+      setAccountLoading(false)
+      return
+    }
+    let alive = true
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!alive) return
+      if (error) setAccountError(error.message)
+      setSession(data.session)
+      if (data.session?.user) {
+        loadHousehold(data.session.user.id).catch(e => setAccountError(e.message))
+      }
+      setAccountLoading(false)
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      if (nextSession?.user) {
+        // Defer database work outside the auth callback to avoid locking auth state.
+        window.setTimeout(() => {
+          loadHousehold(nextSession.user.id).catch(e => setAccountError(e.message))
+        }, 0)
+      } else {
+        setHousehold(null)
+      }
+    })
+    return () => {
+      alive = false
+      listener.subscription.unsubscribe()
+    }
+  }, [loadHousehold])
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    if (!supabase) throw new Error('Connect the Supabase environment variables before signing in.')
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) throw error
+  }, [])
+
+  const signUp = useCallback(async (email: string, password: string, displayName: string) => {
+    if (!supabase) throw new Error('Connect the Supabase environment variables before creating an account.')
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: displayName } },
+    })
+    if (error) throw error
+  }, [])
+
+  const signOut = useCallback(async () => {
+    if (!supabase) return
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+  }, [])
+
+  const saveHousehold = useCallback(async (input: {
+    display_name: string
+    household_size: number
+    city: string
+    budget_target: number | null
+    dietary_preferences: string[]
+  }) => {
+    if (!supabase || !session?.user) throw new Error('Sign in to save your household.')
+    const { data, error } = await supabase.from('households').upsert({
+      user_id: session.user.id,
+      display_name: input.display_name,
+      household_size: input.household_size,
+      city: input.city || null,
+      region: 'Dar es Salaam',
+      currency_code: 'TZS',
+    }, { onConflict: 'user_id' }).select('id, display_name, household_size, city, region').single()
+    if (error) throw error
+    const { error: preferenceError } = await supabase.from('household_preferences').upsert({
+      household_id: data.id,
+      budget_target: input.budget_target,
+      dietary_preferences: input.dietary_preferences,
+    }, { onConflict: 'household_id' })
+    if (preferenceError) throw preferenceError
+    setHousehold(data)
+    return data
+  }, [session])
+
+  const restoreBasket = useCallback(async (products: ShopperProduct[]) => {
+    if (!supabase || !session?.user || !household) return null
+    const { data: baskets, error: basketError } = await supabase
+      .from('baskets')
+      .select('id')
+      .eq('household_id', household.id)
+      .eq('status', 'draft')
+      .order('updated_at', { ascending: false })
+      .limit(1)
+    if (basketError) throw basketError
+    let basketId = baskets?.[0]?.id
+    if (!basketId) {
+      const { data, error } = await supabase.from('baskets').insert({
+        household_id: household.id,
+        title: 'My basket',
+        currency_code: 'TZS',
+      }).select('id').single()
+      if (error) throw error
+      basketId = data.id
+    }
+    const { data: rows, error } = await supabase
+      .from('basket_items')
+      .select('product_name_snapshot, quantity')
+      .eq('basket_id', basketId)
+    if (error) throw error
+    const restored: Record<number, number> = {}
+    for (const row of rows ?? []) {
+      const product = products.find(p => p.name === row.product_name_snapshot)
+      if (product) restored[product.id] = Number(row.quantity)
+    }
+    return { basketId, basket: restored }
+  }, [household, session])
+
+  const persistBasket = useCallback(async (
+    basketId: string,
+    basket: Record<number, number>,
+    products: ShopperProduct[],
+  ) => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const rows = products
+      .filter(product => (basket[product.id] ?? 0) > 0)
+      .map(product => ({
+        basket_id: basketId,
+        product_id: null,
+        retailer_product_id: null,
+        product_name_snapshot: product.name,
+        quantity: basket[product.id],
+        unit: product.unit,
+        unit_price_snapshot: product.price,
+      }))
+    const { error: deleteError } = await supabase.from('basket_items').delete().eq('basket_id', basketId)
+    if (deleteError) throw deleteError
+    if (rows.length) {
+      const { error } = await supabase.from('basket_items').insert(rows)
+      if (error) throw error
+    }
+  }, [])
+
+  return {
+    session, household, accountLoading, accountError, setAccountError,
+    signIn, signUp, signOut, saveHousehold, restoreBasket, persistBasket,
+  }
+}
