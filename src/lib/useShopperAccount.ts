@@ -17,9 +17,15 @@ export type HouseholdProfile = {
   region: string | null
 }
 
+export type HouseholdPreferences = {
+  budget_target: number | null
+  dietary_preferences: string[]
+}
+
 export function useShopperAccount() {
   const [session, setSession] = useState<Session | null>(null)
   const [household, setHousehold] = useState<HouseholdProfile | null>(null)
+  const [householdPreferences, setHouseholdPreferences] = useState<HouseholdPreferences | null>(null)
   const [accountLoading, setAccountLoading] = useState(Boolean(supabase))
   const [accountError, setAccountError] = useState<string | null>(null)
 
@@ -31,7 +37,20 @@ export function useShopperAccount() {
       .eq('user_id', userId)
       .maybeSingle()
     if (error) throw error
+
     setHousehold(data)
+    if (!data) {
+      setHouseholdPreferences(null)
+      return null
+    }
+
+    const { data: preferences, error: preferencesError } = await supabase
+      .from('household_preferences')
+      .select('budget_target, dietary_preferences')
+      .eq('household_id', data.id)
+      .maybeSingle()
+    if (preferencesError) throw preferencesError
+    setHouseholdPreferences(preferences ?? null)
     return data
   }, [])
 
@@ -41,24 +60,29 @@ export function useShopperAccount() {
       return
     }
     let alive = true
-    supabase.auth.getSession().then(({ data, error }) => {
+    supabase.auth.getSession().then(async ({ data, error }) => {
       if (!alive) return
       if (error) setAccountError(error.message)
       setSession(data.session)
       if (data.session?.user) {
-        loadHousehold(data.session.user.id).catch(e => setAccountError(e.message))
+        try {
+          await loadHousehold(data.session.user.id)
+        } catch (e) {
+          if (alive) setAccountError(e instanceof Error ? e.message : 'Could not load your household.')
+        }
       }
-      setAccountLoading(false)
+      if (alive) setAccountLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
       if (nextSession?.user) {
         // Defer database work outside the auth callback to avoid locking auth state.
         window.setTimeout(() => {
-          loadHousehold(nextSession.user.id).catch(e => setAccountError(e.message))
+          loadHousehold(nextSession.user.id).catch(e => setAccountError(e instanceof Error ? e.message : 'Could not load your household.'))
         }, 0)
       } else {
         setHousehold(null)
+        setHouseholdPreferences(null)
       }
     })
     return () => {
@@ -93,6 +117,7 @@ export function useShopperAccount() {
     display_name: string
     household_size: number
     city: string
+    region: string
     budget_target: number | null
     dietary_preferences: string[]
   }) => {
@@ -101,8 +126,8 @@ export function useShopperAccount() {
       user_id: session.user.id,
       display_name: input.display_name,
       household_size: input.household_size,
-      city: input.city || null,
-      region: 'Dar es Salaam',
+      city: input.city.trim() || null,
+      region: input.region.trim() || null,
       currency_code: 'TZS',
     }
     const householdQuery = household
@@ -112,13 +137,20 @@ export function useShopperAccount() {
       .select('id, display_name, household_size, city, region')
       .single()
     if (error) throw error
-    const { error: preferenceError } = await supabase.from('household_preferences').upsert({
-      household_id: data.id,
-      budget_target: input.budget_target,
-      dietary_preferences: input.dietary_preferences,
-    }, { onConflict: 'household_id' })
+
+    const { data: preferences, error: preferenceError } = await supabase
+      .from('household_preferences')
+      .upsert({
+        household_id: data.id,
+        budget_target: input.budget_target,
+        dietary_preferences: input.dietary_preferences,
+      }, { onConflict: 'household_id' })
+      .select('budget_target, dietary_preferences')
+      .single()
     if (preferenceError) throw preferenceError
+
     setHousehold(data)
+    setHouseholdPreferences(preferences)
     return data
   }, [session, household])
 
@@ -181,7 +213,7 @@ export function useShopperAccount() {
   }, [])
 
   return {
-    session, household, accountLoading, accountError, setAccountError,
+    session, household, householdPreferences, accountLoading, accountError, setAccountError,
     signIn, signUp, signOut, saveHousehold, restoreBasket, persistBasket,
   }
 }
