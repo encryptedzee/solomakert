@@ -682,6 +682,8 @@ export type Database = {
           order_id?: string
           product_id?: string | null
           product_name_snapshot?: string
+          option_price_delta?: number
+          selected_options_snapshot?: Json
           quantity?: number
           recipe_title_snapshot?: string | null
           retailer_product_id?: string | null
