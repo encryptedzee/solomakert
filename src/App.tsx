@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import AccountDialog from './components/AccountDialog';
 import HouseholdDialog from './components/HouseholdDialog';
 import {useShopperAccount} from './lib/useShopperAccount';
+import { supabase } from './lib/supabase';
 import {readBasketSnapshot,readStoreBasketSnapshot,writeStoreBasketSnapshot} from './lib/basketStorage';
 import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings,Store,ClipboardList} from 'lucide-react';
 import { products as sampleProducts } from './data/catalogue';
