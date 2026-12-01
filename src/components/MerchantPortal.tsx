@@ -24,6 +24,7 @@ type MemberRow = Database['public']['Tables']['retailer_memberships']['Row']
 type MerchantRole = MemberRow['role']
 type SubscriptionPlanRow = Database['public']['Tables']['merchant_subscription_plans']['Row']
 type SubscriptionInvoiceRow = Database['public']['Tables']['merchant_subscription_invoices']['Row']
+type SettlementDestinationRow = Database['public']['Tables']['merchant_payment_destinations']['Row']
 
 type MerchantAccount = { retailer: Retailer; role: MerchantRole }
 type PortalTab = 'overview' | 'orders' | 'storefront' | 'catalogue' | 'stores' | 'recipes' | 'delivery' | 'integrations' | 'intelligence' | 'team' | 'billing' | 'settings' | 'driver'
@@ -244,6 +245,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [subscription, setSubscription] = useState<Database['public']['Tables']['merchant_subscriptions']['Row'] | null>(null)
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanRow[]>([])
   const [subscriptionInvoices, setSubscriptionInvoices] = useState<SubscriptionInvoiceRow[]>([])
+  const [settlementDestinations, setSettlementDestinations] = useState<SettlementDestinationRow[]>([])
   const [intelligence, setIntelligence] = useState<Database['public']['Functions']['get_merchant_intelligence']['Returns']>([])
   const [drivers, setDrivers] = useState<MemberRow[]>([])
   const [selectedStoreId, setSelectedStoreId] = useState('')
@@ -351,7 +353,10 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     if (quiet) setRefreshing(true); else setDataLoading(true)
     setMessage('')
     try {
-      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, storefrontResult, planResult, invoiceResult] = await Promise.all([
+      const settlementPromise = role === 'owner' || role === 'admin'
+        ? supabase.from('merchant_payment_destinations').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false })
+        : Promise.resolve({ data: [] as SettlementDestinationRow[], error: null })
+      const [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, storefrontResult, planResult, invoiceResult, settlementResult] = await Promise.all([
         supabase.from('stores').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: true }),
         supabase.from('retailer_products').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }),
         supabase.from('merchant_orders').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }).limit(100),
@@ -361,8 +366,9 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         supabase.from('merchant_storefronts').select('*').eq('retailer_id', retailer.id).maybeSingle(),
         supabase.from('merchant_subscription_plans').select('*').eq('status', 'active').order('sort_order', { ascending: true }),
         supabase.from('merchant_subscription_invoices').select('*').eq('retailer_id', retailer.id).order('created_at', { ascending: false }).limit(10),
+        settlementPromise,
       ])
-      for (const result of [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, planResult, invoiceResult]) if (result.error) throw result.error
+      for (const result of [storeResult, productResult, orderResult, integrationResult, memberResult, subscriptionResult, planResult, invoiceResult, settlementResult]) if (result.error) throw result.error
       const storeRows = storeResult.data ?? []
       const productRows = productResult.data ?? []
       const catalogIds = Array.from(new Set(productRows.map(item => item.product_id)))
@@ -408,6 +414,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       setSubscription(subscriptionResult.data)
       setSubscriptionPlans(planResult.data ?? [])
       setSubscriptionInvoices(invoiceResult.data ?? [])
+      setSettlementDestinations(settlementResult.data ?? [])
       setStorefront(storefrontResult.data)
       if (retailer.status === 'active') {
         const from = new Date(Date.now() - 30 * 86400000).toISOString()
@@ -1270,6 +1277,16 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
                 <div><CreditCard size={16}/><span><b>One shopper checkout</b><small>Each merchant order is recorded separately under the combined shopper checkout.</small></span></div>
                 <div><Wallet size={16}/><span><b>Merchant settlements</b><small>Amounts are routed only through verified provider destinations and recorded payment confirmations.</small></span></div>
               </div>
+              {role === 'owner' || role === 'admin' ? <div className="merchant-settlement-list">
+                <h3>Settlement destinations</h3>
+                {settlementDestinations.length ? settlementDestinations.map(destination => {
+                  const verified = destination.status === 'active' && Boolean(destination.verified_at)
+                  return <div className="merchant-settlement-row" key={destination.id}>
+                    <span><b>{destination.display_label}</b><small>{destination.provider_code.replaceAll('_',' ')} · {destination.destination_type.replaceAll('_',' ')} · {destination.currency_code}</small></span>
+                    <span><Badge tone={verified ? 'green' : destination.status === 'suspended' || destination.status === 'removed' ? 'red' : 'amber'}>{verified ? 'Verified' : destination.status.replaceAll('_',' ')}</Badge>{destination.verified_at ? <small>Verified {new Date(destination.verified_at).toLocaleDateString()}</small> : null}</span>
+                  </div>
+                }) : <p className="merchant-muted">No settlement destination has been recorded for this business. Shopper payments remain unavailable until an approved destination is connected and verified by the provider.</p>}
+              </div> : <p className="merchant-muted">Settlement destination details are available to business owners and administrators.</p>}
             </section>
           </div>
 
