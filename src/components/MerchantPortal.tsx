@@ -252,6 +252,13 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
   const [storeAddress, setStoreAddress] = useState('')
   const [storeCity, setStoreCity] = useState('Dar es Salaam')
   const [storeBusy, setStoreBusy] = useState(false)
+  const [fulfilmentStoreId, setFulfilmentStoreId] = useState<string | null>(null)
+  const [fulfilmentDeliveryEnabled, setFulfilmentDeliveryEnabled] = useState(false)
+  const [fulfilmentPickupEnabled, setFulfilmentPickupEnabled] = useState(true)
+  const [fulfilmentDeliveryFee, setFulfilmentDeliveryFee] = useState('')
+  const [fulfilmentMinimumOrder, setFulfilmentMinimumOrder] = useState('')
+  const [fulfilmentNotes, setFulfilmentNotes] = useState('')
+  const [fulfilmentBusy, setFulfilmentBusy] = useState(false)
 
   const [recipeName, setRecipeName] = useState('')
   const [recipeDescription, setRecipeDescription] = useState('')
@@ -548,6 +555,53 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
     finally { setStoreBusy(false) }
   }
 
+  function editStoreFulfilment(store: StoreRow) {
+    setFulfilmentStoreId(store.id)
+    setFulfilmentDeliveryEnabled(store.delivery_enabled)
+    setFulfilmentPickupEnabled(store.pickup_enabled)
+    setFulfilmentDeliveryFee(store.default_delivery_fee === null ? '' : String(store.default_delivery_fee))
+    setFulfilmentMinimumOrder(store.minimum_order_amount === null ? '' : String(store.minimum_order_amount))
+    setFulfilmentNotes(store.delivery_notes ?? '')
+  }
+
+  async function saveStoreFulfilment(event: React.FormEvent) {
+    event.preventDefault()
+    if (!supabase || !retailer || !fulfilmentStoreId) return
+    const deliveryFee = fulfilmentDeliveryFee.trim() === '' ? null : Number(fulfilmentDeliveryFee)
+    const minimumOrder = fulfilmentMinimumOrder.trim() === '' ? null : Number(fulfilmentMinimumOrder)
+    if (fulfilmentDeliveryEnabled && (deliveryFee === null || !Number.isFinite(deliveryFee) || deliveryFee < 0)) {
+      setMessage('Enter a valid delivery fee before enabling delivery.')
+      return
+    }
+    if (minimumOrder !== null && (!Number.isFinite(minimumOrder) || minimumOrder < 0)) {
+      setMessage('Enter a valid minimum order amount.')
+      return
+    }
+    if (!fulfilmentDeliveryEnabled && !fulfilmentPickupEnabled) {
+      setMessage('Enable at least one fulfilment option for this location.')
+      return
+    }
+    setFulfilmentBusy(true)
+    setMessage('')
+    try {
+      const { error } = await supabase.from('stores').update({
+        delivery_enabled: fulfilmentDeliveryEnabled,
+        pickup_enabled: fulfilmentPickupEnabled,
+        default_delivery_fee: fulfilmentDeliveryEnabled ? deliveryFee : null,
+        minimum_order_amount: minimumOrder,
+        delivery_notes: fulfilmentNotes.trim() || null,
+      }).eq('id', fulfilmentStoreId).eq('retailer_id', retailer.id)
+      if (error) throw error
+      setMessage('Fulfilment settings saved. Delivery checkout will use this configured fee.')
+      setFulfilmentStoreId(null)
+      await loadData(true)
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setFulfilmentBusy(false)
+    }
+  }
+
   async function updateOrder(order: OrderWithRelations, nextStatus: string) {
     if (!supabase) return
     setMessage('')
@@ -829,7 +883,18 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
         </div>}
 
         {tab === 'stores' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a location</h2><p>Branches, restaurant locations or dispatch points</p></div></div><form className="merchant-form" onSubmit={addStore}><label>Location name<input value={storeName} onChange={event => setStoreName(event.target.value)} required placeholder="e.g. Mlimani City branch"/></label><label>Address<input value={storeAddress} onChange={event => setStoreAddress(event.target.value)} placeholder="Street, building, area"/></label><label>City<input value={storeCity} onChange={event => setStoreCity(event.target.value)} required/></label><button className="merchant-primary" disabled={storeBusy}>{storeBusy ? 'Saving…' : 'Add location'} <Plus size={15}/></button></form></section>
-          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your business locations</h2><p>Each location has its own prices and operating status.</p></div></div>{stores.length ? stores.map(store => <div className="merchant-location-row" key={store.id}><span><MapPin size={19}/></span><div><b>{store.name}</b><small>{store.address_line || store.city || 'Address not yet provided'} · {store.city}</small></div><Badge tone={store.status === 'active' ? 'green' : 'amber'}>{store.status}</Badge></div>) : <EmptyState icon={MapPin} title="No locations yet" detail="Add the location where your goods or meals are prepared and dispatched."/>}</section></div></div>}
+          <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your business locations</h2><p>Each location has its own prices and operating status.</p></div></div>{fulfilmentStoreId && <form className="merchant-fulfilment-form" onSubmit={saveStoreFulfilment}>
+            <div className="merchant-panel-head"><div><h2>Configure fulfilment</h2><p>{stores.find(store => store.id === fulfilmentStoreId)?.name ?? 'Selected location'}</p></div><button type="button" className="merchant-secondary" onClick={() => setFulfilmentStoreId(null)}><X size={14}/> Close</button></div>
+            <div className="merchant-fulfilment-options">
+              <label><input type="checkbox" checked={fulfilmentDeliveryEnabled} onChange={event => setFulfilmentDeliveryEnabled(event.target.checked)}/><span><Truck size={16}/><b>Home delivery</b><small>Allow shoppers to request delivery from this location.</small></span></label>
+              <label><input type="checkbox" checked={fulfilmentPickupEnabled} onChange={event => setFulfilmentPickupEnabled(event.target.checked)}/><span><MapPin size={16}/><b>Store pickup</b><small>Allow shoppers to collect orders at this location.</small></span></label>
+            </div>
+            {fulfilmentDeliveryEnabled && <label className="merchant-form-label">Default delivery fee (TZS)<input type="number" min="0" step="1" value={fulfilmentDeliveryFee} onChange={event => setFulfilmentDeliveryFee(event.target.value)} required placeholder="e.g. 3000"/></label>}
+            <label className="merchant-form-label">Minimum order amount (TZS)<input type="number" min="0" step="1" value={fulfilmentMinimumOrder} onChange={event => setFulfilmentMinimumOrder(event.target.value)} placeholder="Optional"/></label>
+            <label className="merchant-form-label">Delivery instructions<textarea rows={2} value={fulfilmentNotes} onChange={event => setFulfilmentNotes(event.target.value)} placeholder="Service areas, delivery notes or customer instructions"/></label>
+            <button className="merchant-primary" disabled={fulfilmentBusy}>{fulfilmentBusy ? 'Saving…' : 'Save fulfilment settings'} <Check size={15}/></button>
+          </form>}
+          {stores.length ? stores.map(store => <div className="merchant-location-row" key={store.id}><span><MapPin size={19}/></span><div><b>{store.name}</b><small>{store.address_line || store.city || 'Address not yet provided'} · {store.city} · {store.delivery_enabled ? 'Delivery enabled' : 'No delivery'} · {store.pickup_enabled ? 'Pickup enabled' : 'No pickup'}</small></div><Badge tone={store.status === 'active' ? 'green' : 'amber'}>{store.status}</Badge><button className="merchant-small-action" onClick={() => editStoreFulfilment(store)}>Fulfilment</button></div>) : <EmptyState icon={MapPin} title="No locations yet" detail="Add the location where your goods or meals are prepared and dispatched."/>}</section></div></div>}
 
         {tab === 'recipes' && <div className="merchant-view"><div className="merchant-two-col"><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Add a menu item or recipe</h2><p>Restaurants can list ready-made meals; recipe publishers can share cooking instructions and ingredient lists.</p></div></div><form className="merchant-form" onSubmit={addRecipe}><label>Name<input value={recipeName} onChange={event => setRecipeName(event.target.value)} required placeholder="e.g. Coconut chicken pilau"/></label><label>Description<textarea value={recipeDescription} onChange={event => setRecipeDescription(event.target.value)} rows={3} placeholder="Describe the meal or recipe"/></label><label>Meal type<select value={recipeType} onChange={event => setRecipeType(event.target.value)}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="main">Main meal</option><option value="other">Other</option></select></label><button className="merchant-primary" disabled={recipeBusy}>{recipeBusy ? 'Saving…' : 'Save menu item / recipe'} <Plus size={15}/></button></form></section>
           <section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Your menus and recipes</h2><p>Drafts stay private until you complete their details and publish them.</p></div></div>{recipes.length ? recipes.map(recipe => <div className="merchant-location-row" key={recipe.id}><span><Utensils size={18}/></span><div><b>{recipe.title}</b><small>{recipe.meal_type} · {recipe.description || 'No description yet'}</small></div><Badge tone={recipe.status === 'published' ? 'green' : 'amber'}>{recipe.status}</Badge></div>) : <EmptyState icon={Utensils} title="No menus or recipes yet" detail="Start by creating a ready-made meal or a recipe you want shoppers to discover."/>}</section></div></div>}
