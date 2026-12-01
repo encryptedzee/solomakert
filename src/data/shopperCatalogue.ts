@@ -1,0 +1,138 @@
+import { supabase } from '../lib/supabase'
+import type { Product } from './catalogue'
+
+type LiveRow = {
+  id: string
+  retailer_id: string
+  product_id: string
+  display_name: string | null
+  pack_quantity: number
+  pack_unit: string
+  metadata: Record<string, unknown>
+  product_catalog: {
+    id: string
+    name: string
+    brand: string | null
+    description: string | null
+    base_unit: string | null
+    category_id: string | null
+    product_categories: { name: string } | null
+  }
+  retailers: { name: string; status: string }
+  store_prices: Array<{
+    id: string
+    store_id: string
+    unit_price: number
+    currency_code: string
+    valid_from: string
+    valid_until: string | null
+    stores: { id: string; name: string; status: string }
+  }>
+}
+
+export type ShopperStore = { id: string; name: string; retailerName: string }
+
+export type ShopperCatalogueResult = {
+  products: Product[]
+  stores: ShopperStore[]
+  source: 'retailer' | 'sample'
+  message: string | null
+}
+
+function safeImage(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+function categoryImage(category: string): string {
+  const value = category.toLowerCase()
+  if (value.includes('dairy') || value.includes('egg')) return '/products/milk.svg'
+  if (value.includes('fruit')) return '/products/avocados.svg'
+  if (value.includes('vegetable') || value.includes('produce')) return '/products/tomatoes.svg'
+  if (value.includes('grain') || value.includes('pantry')) return '/products/rice.svg'
+  return '/products/fallback.svg'
+}
+
+export async function loadShopperCatalogue(): Promise<ShopperCatalogueResult | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase
+    .from('retailer_products')
+    .select('id, retailer_id, product_id, display_name, pack_quantity, pack_unit, metadata, product_catalog!inner(id, name, brand, description, base_unit, category_id, product_categories(name)), retailers!inner(name, status), store_prices!inner(id, store_id, unit_price, currency_code, valid_from, valid_until, stores!inner(id, name, status))')
+    .eq('is_active', true)
+    .eq('is_published', true)
+    .eq('product_catalog.is_active', true)
+    .eq('retailers.status', 'active')
+    .eq('store_prices.stores.status', 'active')
+
+  if (error) throw error
+
+  const now = Date.now()
+  const stores = new Map<string, ShopperStore>()
+  const productsByStore = new Map<string, Product>()
+
+  for (const unknownRow of (data ?? []) as unknown as LiveRow[]) {
+    if (!unknownRow.product_catalog || !unknownRow.retailers) continue
+    const activePrices = (unknownRow.store_prices ?? [])
+      .filter(price => price.stores?.status === 'active'
+        && new Date(price.valid_from).getTime() <= now
+        && (!price.valid_until || new Date(price.valid_until).getTime() > now))
+      .sort((a, b) => new Date(b.valid_from).getTime() - new Date(a.valid_from).getTime())
+
+    for (const price of activePrices) {
+      const store = price.stores
+      if (!store?.id) continue
+      stores.set(store.id, { id: store.id, name: store.name, retailerName: unknownRow.retailers.name })
+      const id = `retailer:${unknownRow.id}`
+      const category = unknownRow.product_catalog.product_categories?.name ?? 'Groceries'
+      const metadataImage = safeImage(unknownRow.metadata?.image_url)
+      const pack = Number(unknownRow.pack_quantity)
+      const packLabel = `${Number.isInteger(pack) ? pack : pack.toFixed(2)} ${unknownRow.pack_unit}`
+      const product: Product = {
+        id,
+        productId: unknownRow.product_id,
+        retailerProductId: unknownRow.id,
+        retailerId: unknownRow.retailer_id,
+        storeId: store.id,
+        currencyCode: price.currency_code,
+        name: unknownRow.display_name?.trim() || unknownRow.product_catalog.name,
+        detail: [unknownRow.product_catalog.brand, packLabel, unknownRow.product_catalog.description]
+          .filter(Boolean).join(' · '),
+        price: Number(price.unit_price),
+        unit: packLabel,
+        category,
+        image: metadataImage ?? categoryImage(category),
+        searchTerms: [unknownRow.product_catalog.name, unknownRow.product_catalog.brand ?? ''].filter(Boolean),
+        priceSource: 'retailer',
+      }
+      // A product may have price rows at multiple stores. This map is scoped
+      // to the first active store for now; the store selector chooses its own view.
+      const key = `${store.id}|${id}`
+      productsByStore.set(key, product)
+    }
+  }
+
+  const storeList = Array.from(stores.values()).sort((a, b) =>
+    `${a.retailerName} ${a.name}`.localeCompare(`${b.retailerName} ${b.name}`),
+  )
+  if (!storeList.length) {
+    return { products: [], stores: [], source: 'sample', message: 'No active retailer catalogue is published yet. Showing clearly labelled sample products.' }
+  }
+
+  const firstStore = storeList[0]
+  const liveProducts = Array.from(productsByStore.values())
+    .filter(product => product.storeId === firstStore.id)
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  return {
+    products: liveProducts,
+    stores: storeList,
+    source: liveProducts.length ? 'retailer' : 'sample',
+    message: liveProducts.length ? null : 'This store has no currently priced products. Sample products are shown instead.',
+  }
+}
