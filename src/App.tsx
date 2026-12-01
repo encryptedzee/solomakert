@@ -446,6 +446,36 @@ const handleCreateCheckout=async(input:{
     total_amount:Number(checkout.total_amount),
   };
 };
+
+const handleStartPayment=async(input:{
+  checkoutSessionId:string;
+  idempotencyKey:string;
+  paymentMethod:'mobile_money'|'card';
+  phoneNumber:string;
+})=>{
+  if(!supabase)throw new Error('The payment service is not configured.');
+  if(!signedIn||!account.household)throw new Error('Sign in to continue with payment.');
+  const {data,error}=await supabase.functions.invoke('payment-initiate',{
+    body:{
+      checkout_session_id:input.checkoutSessionId,
+      idempotency_key:input.idempotencyKey,
+      payment_method:input.paymentMethod,
+      phone_number:input.phoneNumber,
+    },
+  });
+  if(error){
+    let message=error.message;
+    const context=(error as {context?:unknown}).context;
+    if(context instanceof Response){
+      const payload=await context.clone().json().catch(()=>null) as {error?:unknown}|null;
+      if(typeof payload?.error==='string')message=payload.error;
+    }
+    throw new Error(message);
+  }
+  const paymentUrl=data&&typeof data.payment_url==='string'?data.payment_url:'';
+  if(!paymentUrl.startsWith('https://'))throw new Error('The payment service did not return a secure hosted payment URL.');
+  return {paymentUrl};
+};
 const toggleSaved=(id:string)=>{const removing=saved.includes(id);setSaved(old=>removing?old.filter(x=>x!==id):[...old,id]);const product=catalogueProducts.find(item=>item.id===id);if(signedIn&&account.household&&product?.retailerProductId){(removing?account.removeSavedItem(product.retailerProductId):account.saveItem(product.retailerProductId)).then(()=>setSyncMessage(removing?'Removed from your saved products.':'Saved to your household account.')).catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not sync this saved product.'));}};
 const budgetTarget=Number(account.householdPreferences?.budget_target??0);
 const budgetRemaining=budgetTarget-subtotal;
@@ -617,6 +647,7 @@ return <div className="app-shell">
       onRemoveMeal={handleRemoveMeal}
       onSaveProfile={handleSaveProfile}
       onCreateCheckout={handleCreateCheckout}
+      onStartPayment={handleStartPayment}
     />}
   </div>
 </main>
