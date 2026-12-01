@@ -5,7 +5,7 @@ import {useShopperAccount} from './lib/useShopperAccount';
 import { supabase } from './lib/supabase';
 import {readBasketSnapshot,readStoreBasketSnapshot,writeStoreBasketSnapshot} from './lib/basketStorage';
 import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings,Store,ClipboardList} from 'lucide-react';
-import { products as sampleProducts } from './data/catalogue';
+import { products as sampleProducts, type Product, type ProductOptionGroup } from './data/catalogue';
 const EMPTY_PRODUCTS_BY_STORE:Record<string,typeof sampleProducts>={};
 import { useShopperCatalogue } from './data/useShopperCatalogue';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
@@ -26,6 +26,8 @@ const readInitialBasketOwner=()=>readStoreBasketSnapshot()?.ownerUserId??readBas
 export default function App(){
 const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basketByStoreId,setBasketByStoreId]=useState<Record<string,Record<string,number>>>(readInitialStoreBaskets),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketIdsByStore,setBasketIdsByStore]=useState<Record<string,string>>({}),[syncMessage,setSyncMessage]=useState('');
+const [selectedOptionsByStoreId,setSelectedOptionsByStoreId]=useState<Record<string,Record<string,string[]>>>({});
+const [selectedProductOptionsByGroup,setSelectedProductOptionsByGroup]=useState<Record<string,string[]>>({});
 const [activePage,setActivePage]=useState<ShopperPage>('marketplace');
 const [analyticsSessionId]=useState(()=>{try{const key='solo-basket:analytics-session:v1';const existing=window.sessionStorage.getItem(key);if(existing&&/^[0-9a-f-]{36}$/i.test(existing))return existing;const created=crypto.randomUUID();window.sessionStorage.setItem(key,created);return created;}catch{return crypto.randomUUID();}});
 const [isMerchantRoute,setIsMerchantRoute]=useState(()=>window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
@@ -134,6 +136,7 @@ useEffect(()=>{
     if(snapshotOwnerId!==null){
       setBasketByStoreId({});
       setBasketIdsByStore({});
+      setSelectedOptionsByStoreId({});
       setSnapshotOwnerId(null);
       writeStoreBasketSnapshot({ownerUserId:null,baskets:{}});
     }
@@ -181,6 +184,7 @@ useEffect(()=>{
     if(cancelled)return;
     setBasketIdsByStore(ids);
     setBasketByStoreId(merged);
+    setSelectedOptionsByStoreId(restored.selectedOptionsByStore);
     setSnapshotOwnerId(userId);
     setBasketReady(true);
   }).catch(error=>{
@@ -213,7 +217,7 @@ useEffect(()=>{
           id=restored.basketId;
           nextIds[storeId]=id;
         }
-        await account.persistBasket(id,quantities,productList);
+        await account.persistBasket(id,quantities,productList,selectedOptionsByStoreId[storeId]??{});
       }
       setBasketIdsByStore(nextIds);
       setSnapshotOwnerId(userId);
@@ -221,7 +225,7 @@ useEffect(()=>{
     saveAll().catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not save all store baskets.'));
   },450);
   return()=>window.clearTimeout(timer);
-},[basketByStoreId,basketIdsByStore,basketReady,signedIn,account.session?.user.id,productsByStore]);
+},[basketByStoreId,basketIdsByStore,selectedOptionsByStoreId,basketReady,signedIn,account.session?.user.id,productsByStore]);
 
 
 useEffect(()=>{
@@ -257,26 +261,41 @@ useEffect(()=>{
 
 const filtered=useMemo(()=>{const list=catalogueProducts.filter(p=>(category==='All items'||p.category===category)&&(!savedOnly||saved.includes(p.id))&&(p.name.toLowerCase().includes(query.toLowerCase())||p.detail.toLowerCase().includes(query.toLowerCase())||p.searchTerms?.some(term=>term.includes(query.toLowerCase().trim()))));return list},[catalogueProducts,category,query,savedOnly,saved]);
 const visibleProducts=showAllProducts?filtered:filtered.slice(0,4);
+const getSelectedOptions=(product:Product,storeId:string)=>{
+  const ids=selectedOptionsByStoreId[storeId]?.[product.id]??[];
+  return (product.optionGroups??[]).flatMap(group=>(group.options??[])
+    .filter(option=>ids.includes(option.id))
+    .map(option=>({groupName:group.name,name:option.name,priceDelta:option.priceDelta,id:option.id})));
+};
+const getProductUnitPrice=(product:Product,storeId:string)=>{
+  return product.price+getSelectedOptions(product,storeId).reduce((sum,option)=>sum+option.priceDelta,0);
+};
 const basketItems=catalogueProducts.filter(p=>(basket[p.id]??0)>0);
 const activeCount=Object.values(basket).reduce((sum,quantity)=>sum+quantity,0);
-const activeSubtotal=basketItems.reduce((sum,product)=>sum+product.price*basket[product.id],0);
+const activeSubtotal=basketItems.reduce((sum,product)=>sum+getProductUnitPrice(product,currentBasketKey)*basket[product.id],0);
 const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantities])=>{
   const productList=storeProductsById[storeId]??[];
   const store=liveCatalogue.catalogue?.stores.find(item=>item.id===storeId);
-  return productList.filter(product=>(quantities[product.id]??0)>0).map(product=>({
-    storeId,
-    storeName:store?.name??'Sample catalogue',
-    retailerName:store?.retailerName??'Solo Basket sample catalogue',
-    deliveryEnabled:store?.deliveryEnabled??false,
-    pickupEnabled:store?.pickupEnabled??false,
-    defaultDeliveryFee:store?.defaultDeliveryFee??null,
-    minimumOrderAmount:store?.minimumOrderAmount??null,
-    product,
-    quantity:quantities[product.id],
-  }));
+  return productList.filter(product=>(quantities[product.id]??0)>0).map(product=>{
+    const selectedOptions=getSelectedOptions(product,storeId);
+    return {
+      storeId,
+      storeName:store?.name??'Sample catalogue',
+      retailerName:store?.retailerName??'Solo Basket sample catalogue',
+      deliveryEnabled:store?.deliveryEnabled??false,
+      pickupEnabled:store?.pickupEnabled??false,
+      defaultDeliveryFee:store?.defaultDeliveryFee??null,
+      minimumOrderAmount:store?.minimumOrderAmount??null,
+      product,
+      quantity:quantities[product.id],
+      selectedOptionIds:selectedOptions.map(option=>option.id),
+      selectedOptions,
+      unitPrice:getProductUnitPrice(product,storeId),
+    };
+  });
 });
 const count=allBasketLines.reduce((total,line)=>total+line.quantity,0);
-const subtotal=allBasketLines.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
+const subtotal=allBasketLines.reduce((sum,line)=>sum+line.unitPrice*line.quantity,0);
 const quantityAtStore=(storeId:string,id:string,d:number)=>{
   const current=basketByStoreId[storeId]??{};
   const product=storeProductsById[storeId]?.find(item=>item.id===id);
@@ -288,6 +307,13 @@ const quantityAtStore=(storeId:string,id:string,d:number)=>{
   if(d>0&&product?.quantityAvailable!==null&&product?.quantityAvailable!==undefined&&currentQuantity+d>product.quantityAvailable){
     setSyncMessage('Only '+product.quantityAvailable+' unit(s) are currently reported available for '+product.name+'.')
     return
+  }
+  if(d<0&&currentQuantity+d<=0){
+    setSelectedOptionsByStoreId(previous=>{
+      const currentStore={...(previous[storeId]??{})};
+      delete currentStore[id];
+      return {...previous,[storeId]:currentStore};
+    });
   }
   setBasketByStoreId(previous=>{
     const currentBasket=previous[storeId]??{}
@@ -305,7 +331,16 @@ const recordShopperEvent=(eventName:'product_view'|'add_to_basket'|'remove_from_
 const handleProductOpen=(id:string)=>{
   const storeId=liveCatalogue.selectedStoreId??'__sample__';
   recordShopperEvent('product_view',storeId,id);
+  setSelectedProductOptionsByGroup({});
   setSelectedProductId(id);
+};
+const toggleProductOption=(group:ProductOptionGroup,optionId:string)=>{
+  setSelectedProductOptionsByGroup(previous=>{
+    const current=previous[group.id]??[];
+    if(group.selectionType==='single')return {...previous,[group.id]:current[0]===optionId?[]:[optionId]};
+    const next=current.includes(optionId)?current.filter(id=>id!==optionId):current.length<group.maximumSelected?[...current,optionId]:current;
+    return {...previous,[group.id]:next};
+  });
 };
 const qty=(id:string,d:number)=>quantityAtStore(currentBasketKey,id,d);
 const handleSelectStore=async(nextStoreId:string)=>{
@@ -320,7 +355,7 @@ const handleSelectStore=async(nextStoreId:string)=>{
         const restored=await account.restoreBasket(productList,previousStoreId);
         if(restored){id=restored.basketId;setBasketIdsByStore(old=>({...old,[previousStoreId]:id!}));}
       }
-      if(id)await account.persistBasket(id,quantities,productList);
+      if(id)await account.persistBasket(id,quantities,productList,selectedOptionsByStoreId[previousStoreId]??{});
     }
   }
   liveCatalogue.setSelectedStoreId(nextStoreId);
@@ -355,7 +390,7 @@ const handleCreateCheckout=async(input:{
       basketId=restored.basketId;
       nextBasketIds[entry.storeId]=basketId;
     }
-    await account.persistBasket(basketId,quantities,productList);
+    await account.persistBasket(basketId,quantities,productList,selectedOptionsByStoreId[entry.storeId]??{});
     const deliveryAddress=entry.fulfillmentType==='delivery'
       ? {address_line:entry.address,phone:entry.phone,instructions:entry.instructions}
       : {};
@@ -395,7 +430,7 @@ const handleSignOut=async()=>{
       for(const [storeId,id] of Object.entries(basketIdsByStore)){
         const quantities=basketByStoreId[storeId]??{};
         const productList=productsByStore[storeId]??[];
-        if(id&&productList.length)await account.persistBasket(id,quantities,productList);
+        if(id&&productList.length)await account.persistBasket(id,quantities,productList,selectedOptionsByStoreId[storeId]??{});
       }
     }
     await account.signOut();
@@ -554,6 +589,7 @@ return <div className="app-shell">
       onRemoveMeal={handleRemoveMeal}
       onSaveProfile={handleSaveProfile}
       onCreateCheckout={handleCreateCheckout}
+      selectedOptionsByStoreId={selectedOptionsByStoreId}
     />}
   </div>
 </main>
