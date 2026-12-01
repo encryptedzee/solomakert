@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowRight, Check, Clock3, CreditCard, MapPin, Package, RefreshCw, ShoppingBag, Truck, Wallet, X } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+import type { Database } from '../lib/database.types'
+
+type Order = Database['public']['Tables']['merchant_orders']['Row']
+type OrderItem = Database['public']['Tables']['merchant_order_items']['Row']
+type StatusEvent = Database['public']['Tables']['merchant_order_status_events']['Row']
+type Delivery = Database['public']['Tables']['delivery_jobs']['Row']
+type OrderView = Order & { items: OrderItem[]; events: StatusEvent[]; delivery: Delivery | null }
+
+const money = (value: number, currency: string) => new Intl.NumberFormat('en-TZ',{style:'currency',currency,maximumFractionDigits:0}).format(value)
+const timeline = [
+  { id:'submitted', label:'Order submitted', description:'Payment has been verified and sent to the merchant.' },
+  { id:'accepted', label:'Merchant accepted', description:'The merchant has accepted your order.' },
+  { id:'preparing', label:'Preparing your order', description:'Your items are being collected or prepared.' },
+  { id:'ready_for_dispatch', label:'Ready for dispatch', description:'The order is packed and ready for collection.' },
+  { id:'out_for_delivery', label:'Driver on the way', description:'Your delivery driver has collected your order.' },
+  { id:'delivered', label:'Delivered', description:'The merchant or driver marked this order delivered.' },
+]
+
+export default function ShopperOrders({ householdId, signedIn, onSignIn }: { householdId: string | undefined; signedIn: boolean; onSignIn: () => void }) {
+  const [orders, setOrders] = useState<OrderView[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busyOrder, setBusyOrder] = useState<string | null>(null)
+  const [message, setMessage] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+
+  const loadOrders = useCallback(async (quiet = false) => {
+    if (!supabase || !signedIn || !householdId) { setOrders([]); setLoading(false); return }
+    if (quiet) setRefreshing(true); else setLoading(true)
+    try {
+      const { data: orderRows, error } = await supabase.from('merchant_orders').select('*').eq('household_id',householdId).order('created_at',{ascending:false}).limit(100)
+      if (error) throw error
+      const ids = (orderRows ?? []).map(order => order.id)
+      if (!ids.length) { setOrders([]); return }
+      const [itemResult,eventResult,deliveryResult] = await Promise.all([
+        supabase.from('merchant_order_items').select('*').in('order_id',ids),
+        supabase.from('merchant_order_status_events').select('*').in('order_id',ids).order('occurred_at',{ascending:true}),
+        supabase.from('delivery_jobs').select('*').in('order_id',ids),
+      ])
+      if (itemResult.error) throw itemResult.error
+      if (eventResult.error) throw eventResult.error
+      if (deliveryResult.error) throw deliveryResult.error
+      const itemsByOrder = new Map<string,OrderItem[]>()
+      const eventsByOrder = new Map<string,StatusEvent[]>()
+      const deliveriesByOrder = new Map<string,Delivery>()
+      for (const item of itemResult.data ?? []) itemsByOrder.set(item.order_id,[...(itemsByOrder.get(item.order_id) ?? []),item])
+      for (const event of eventResult.data ?? []) eventsByOrder.set(event.order_id,[...(eventsByOrder.get(event.order_id) ?? []),event])
+      for (const delivery of deliveryResult.data ?? []) deliveriesByOrder.set(delivery.order_id,delivery)
+      setOrders((orderRows ?? []).map(order=>({...order,items:itemsByOrder.get(order.id) ?? [],events:eventsByOrder.get(order.id) ?? [],delivery:deliveriesByOrder.get(order.id) ?? null})))
+    } catch (error) { setMessage(error instanceof Error?error.message:'Could not load your orders.') }
+    finally { setLoading(false); setRefreshing(false) }
+  },[householdId,signedIn])
+
+  useEffect(() => { void loadOrders() },[loadOrders])
+
+  useEffect(() => {
+    if (!supabase || !householdId) return
+    const channel = supabase.channel('shopper-orders-'+householdId)
+      .on('postgres_changes',{event:'*',schema:'public',table:'merchant_orders',filter:'household_id=eq.'+householdId},()=>{void loadOrders(true)})
+      .on('postgres_changes',{event:'*',schema:'public',table:'delivery_jobs'},()=>{void loadOrders(true)})
+      .subscribe()
+    return () => { if (supabase) void supabase.removeChannel(channel) }
+  },[householdId,loadOrders])
+
+  async function confirmReceipt(order: OrderView) {
+    if (!supabase) return
+    setBusyOrder(order.id);setMessage('')
+    try {
+      const { error } = await supabase.rpc('confirm_shopper_delivery_received',{p_order_id:order.id})
+      if (error) throw error
+      setMessage('Receipt confirmed for '+order.order_code+'.')
+      await loadOrders(true)
+    } catch (error) { setMessage(error instanceof Error?error.message:'Could not confirm receipt.') }
+    finally { setBusyOrder(null) }
+  }
+
+  if (!signedIn) return <section className="shopper-workspace">
+    <div className="workspace-empty order-login-empty"><ShoppingBag size={32}/><b>Sign in to see your orders</b><span>Your order history, payment confirmations and delivery tracking are linked to your household account.</span><button className="workspace-primary-button" onClick={onSignIn}>Sign in or create account <ArrowRight size={15}/></button></div>
+  </section>
+
+  return <section className="shopper-workspace">
+    <div className="orders-page-heading"><div><span className="workspace-eyebrow">YOUR PURCHASES</span><h1>My orders</h1><p>Follow each merchant order from payment confirmation to delivery.</p></div><button className="workspace-outline-button" disabled={refreshing} onClick={()=>void loadOrders(true)}><RefreshCw size={15}/> Refresh</button></div>
+    {message && <div className="orders-feedback" role="status">{message}<button onClick={()=>setMessage('')}><X size={14}/></button></div>}
+    {loading ? <div className="workspace-empty"><span className="orders-spinner"/><b>Loading your orders…</b></div> :
+      orders.length ? <div className="shopper-orders-list">{orders.map(order => {
+        const index = timeline.findIndex(step=>step.id===order.status)
+        const progress = order.status === 'rejected' || order.status === 'cancelled' || order.status === 'payment_failed' ? -1 : index
+        const lastLocation = order.delivery?.location_updated_at ? new Date(order.delivery.location_updated_at) : null
+        const isLocationFresh = lastLocation ? Date.now()-lastLocation.getTime()<120000 : false
+        const hasGps = order.delivery?.current_latitude !== null && order.delivery?.current_latitude !== undefined && order.delivery?.current_longitude !== null && order.delivery?.current_longitude !== undefined
+        const address = order.delivery_address && typeof order.delivery_address === 'object' && !Array.isArray(order.delivery_address) ? order.delivery_address as Record<string,unknown> : {}
+        return <article className="shopper-order-card" key={order.id}>
+          <div className="shopper-order-head"><div><span className="workspace-kicker">{new Date(order.created_at).toLocaleString('en-TZ',{dateStyle:'medium',timeStyle:'short'})}</span><h2>{order.order_code}</h2><small>{order.fulfillment_type==='delivery'?'Home delivery':'Store collection'}</small></div><div className="shopper-order-state"><span className={'order-state-dot '+(order.status==='delivered'?'complete':order.status==='rejected'||order.status==='cancelled'?'failed':'active')}/><b>{order.status.replaceAll('_',' ')}</b></div></div>
+          <div className="shopper-order-items">{order.items.map(item=><div key={item.id}><span>{item.quantity} × {item.product_name_snapshot}</span><b>{money(item.line_total,order.currency_code)}</b></div>)}</div>
+          <div className="shopper-order-total"><span>{order.payment_status==='paid'?'Paid total':'Estimated order total'}</span><b>{money(order.total_amount ?? order.subtotal,order.currency_code)}</b></div>
+          <div className="shopper-order-payment"><span><CreditCard size={14}/> Payment</span><b>{order.payment_status.replaceAll('_',' ')}{order.payment_provider?' · '+order.payment_provider:''}</b></div>
+          {progress>=0 ? <div className="shopper-order-timeline">{timeline.map((step,stepIndex)=><div className={stepIndex<progress?'done':stepIndex===progress?'current':'upcoming'} key={step.id}><span className="timeline-marker">{stepIndex<progress?<Check size={12}/>:stepIndex+1}</span><div><b>{step.label}</b><small>{step.description}</small></div></div>)}</div>
+          : <div className="shopper-order-cancelled"><b>{order.status==='payment_failed'?'Payment not completed':order.status==='rejected'?'The merchant declined this order':'This order was cancelled'}</b><span>Check the payment status and any refund information from the payment provider.</span></div>}
+          {order.fulfillment_type==='delivery' && <div className="shopper-live-delivery">
+            <div><span><Truck size={17}/></span><div><b>{order.delivery?.assigned_driver_name || 'Waiting for a driver'}</b><small>{order.delivery?.assigned_driver_phone || 'The merchant has not assigned a driver yet.'}</small></div><span className="live-indicator">{isLocationFresh?'LIVE':'TRACKING'}</span></div>
+            {hasGps ? <a href={'https://www.openstreetmap.org/?mlat='+order.delivery!.current_latitude+'&mlon='+order.delivery!.current_longitude+'#map=16/'+order.delivery!.current_latitude+'/'+order.delivery!.current_longitude} target="_blank" rel="noreferrer"><MapPin size={15}/> View driver location on map <ArrowRight size={14}/></a> : <small className="delivery-no-gps">The live map will appear when the assigned driver starts sharing location.</small>}
+            {lastLocation && <small className="delivery-update-time">Last location update: {lastLocation.toLocaleTimeString()}</small>}
+            {address.address_line && <small className="delivery-address"><MapPin size={13}/>{String(address.address_line)}</small>}
+          </div>}
+          {order.status==='delivered' && <div className="shopper-receipt-confirmation">{order.shopper_confirmed_at ? <span><Check size={15}/> You confirmed that your order arrived.</span> : <><span>The delivery has been marked complete. Please confirm once you have received your items.</span><button disabled={busyOrder===order.id} onClick={()=>void confirmReceipt(order)}>{busyOrder===order.id?'Saving…':'Confirm receipt'}</button></>}</div>}
+          {order.events.length>0 && <details className="shopper-order-history"><summary>Order activity history</summary>{order.events.map(event=><div key={event.id}><span>{event.to_status.replaceAll('_',' ')}</span><small>{new Date(event.occurred_at).toLocaleString()} · {event.actor_type.replaceAll('_',' ')}</small>{event.note&&<p>{event.note}</p>}</div>)}</details>}
+        </article>
+      })}</div> :
+      <div className="workspace-empty order-login-empty"><ShoppingBag size={32}/><b>You have no orders yet</b><span>When you place an order with a connected business, confirmation and delivery updates will appear here.</span></div>
+    }
+  </section>
+}
