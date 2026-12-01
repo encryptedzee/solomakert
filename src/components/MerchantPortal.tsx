@@ -430,7 +430,7 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       setDataLoading(false)
       setRefreshing(false)
     }
-  }, [retailer?.id, retailer?.status])
+  }, [retailer?.id, retailer?.status, role])
 
   useEffect(() => { if (retailer) void loadData() }, [retailer?.id, loadData])
 
