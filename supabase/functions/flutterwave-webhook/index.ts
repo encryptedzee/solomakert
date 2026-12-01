@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
     const event = await recordWebhookEvent(providerEventId, eventType, null);
     if (event.alreadyProcessed) return reply(200, { received: true });
 
-    if (eventType !== "charge.completed" || !/^\d{1,30}$/.test(transactionId)) {
+    if (eventType !== "charge.completed" || !/^[A-Za-z0-9_-]{1,80}$/.test(transactionId)) {
       if (admin) {
         await admin.from("platform_payment_webhook_events").update({
           processed_at: new Date().toISOString(),
@@ -145,7 +145,7 @@ Deno.serve(async (req: Request) => {
     let verificationResponse: Response;
     try {
       verificationResponse = await fetch(
-        "https://api.flutterwave.com/v3/transactions/" + transactionId + "/verify",
+        "https://api.flutterwave.com/v3/transactions/" + encodeURIComponent(transactionId) + "/verify",
         {
           method: "GET",
           headers: { Authorization: "Bearer " + FLW_SECRET_KEY },
@@ -175,7 +175,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: intent, error: intentError } = await admin
       .from("platform_payment_intents")
-      .select("id,checkout_session_id,provider_code,status,amount,currency_code")
+      .select("id,checkout_session_id,provider_code,status,amount,currency_code,external_reference")
       .eq("id", txRef)
       .maybeSingle();
     if (intentError) throw intentError;
@@ -190,6 +190,22 @@ Deno.serve(async (req: Request) => {
     await admin.from("platform_payment_webhook_events").update({
       payment_intent_id: intent.id,
     }).eq("id", event.id);
+
+    if (intent.status === "captured") {
+      const sameProviderTransaction = intent.external_reference === transactionId;
+      if (sameProviderTransaction) {
+        await admin.from("platform_payment_webhook_events").update({
+          processed_at: new Date().toISOString(),
+          processing_error: null,
+        }).eq("id", event.id);
+        return reply(200, { received: true, alreadyCaptured: true });
+      }
+      await setEventError(event.id, "A different provider transaction was received for an already-captured payment intent.");
+      await admin.from("platform_payment_webhook_events").update({
+        processed_at: new Date().toISOString(),
+      }).eq("id", event.id);
+      return reply(200, { received: true, reviewed: true });
+    }
 
     const verifiedStatus = String(verified.status ?? "").toLowerCase();
     if (verifiedStatus !== "successful") {
@@ -210,7 +226,6 @@ Deno.serve(async (req: Request) => {
     const verifiedAmount = Number(verified.amount);
     const verifiedCurrency = String(verified.currency ?? "").toUpperCase();
     if (
-      intent.status === "captured" ||
       !Number.isFinite(verifiedAmount) ||
       Math.abs(verifiedAmount - Number(intent.amount)) > 0.01 ||
       verifiedCurrency !== intent.currency_code
