@@ -87,6 +87,7 @@ type Props = {
   category: string
   onCategory: (category: string) => void
   basket: Record<string, number>
+  basketLines: Array<{ storeId: string; storeName: string; retailerName: string; deliveryEnabled: boolean; pickupEnabled: boolean; defaultDeliveryFee: number | null; minimumOrderAmount: number | null; product: Product; quantity: number }>
   saved: string[]
   subtotal: number
   count: number
@@ -101,6 +102,7 @@ type Props = {
   onSelectStore: (storeId: string) => void
   onSell: () => void
   onQuantity: (id: string, delta: number) => void
+  onQuantityAtStore: (storeId: string, id: string, delta: number) => void
   onToggleSaved: (id: string) => void
   onProduct: (id: string) => void
   onEditHousehold: () => void
@@ -255,15 +257,56 @@ export default function ShopperPages(props: Props) {
   }
 
   if (page === 'basket') {
+    const merchantGroups = Array.from(props.basketLines.reduce((groups,line) => {
+      const current = groups.get(line.storeId) ?? {
+        storeId: line.storeId,
+        storeName: line.storeName,
+        retailerName: line.retailerName,
+        deliveryEnabled: line.deliveryEnabled,
+        pickupEnabled: line.pickupEnabled,
+        defaultDeliveryFee: line.defaultDeliveryFee,
+        minimumOrderAmount: line.minimumOrderAmount,
+        lines: [] as typeof props.basketLines,
+        subtotal: 0,
+      }
+      current.lines.push(line)
+      current.subtotal += line.product.price * line.quantity
+      groups.set(line.storeId,current)
+      return groups
+    },new Map<string,{storeId:string;storeName:string;retailerName:string;deliveryEnabled:boolean;pickupEnabled:boolean;defaultDeliveryFee:number|null;minimumOrderAmount:number|null;lines:typeof props.basketLines;subtotal:number}>()).values())
+
     return <section className="shopper-workspace">
-      <PageHeading eyebrow="YOUR SHOPPING LIST" title="Your basket, in one place" description="Everything you've picked so far, with a running total and your household budget." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('shop')}><ArrowLeft size={15}/> Continue shopping</button>}/>
-      <div className="workspace-basket-layout">
-        <div className="workspace-basket-list">{basketProducts.length ? basketProducts.map(product=><article className="workspace-basket-item" key={product.id}><img src={product.image} alt={product.name} loading="lazy"/><div className="workspace-basket-detail"><b>{product.name}</b><span>{product.detail}</span><small>{money(product.price)} / {product.unit}</small></div><div className="workspace-stepper"><button onClick={() => props.onQuantity(product.id,-1)} aria-label={`Remove one ${product.name}`}><Minus size={13}/></button><b>{basket[product.id]}</b><button onClick={() => props.onQuantity(product.id,1)} aria-label={`Add one ${product.name}`}><Plus size={13}/></button></div><strong>{money(product.price*basket[product.id])}</strong><button className="workspace-remove" onClick={() => props.onQuantity(product.id,-basket[product.id])} aria-label={`Remove ${product.name}`}><Trash2 size={16}/></button></article>) : <div className="workspace-empty"><ShoppingBasket size={32}/><b>Your basket is empty</b><span>Start with fruit, vegetables and everyday essentials.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Explore groceries <ArrowRight size={15}/></button></div>}</div>
-        <aside className="workspace-basket-summary"><span className="workspace-kicker">BASKET SUMMARY</span><h2>{count} {count===1?'item':'items'}</h2><div className="workspace-total-row"><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="workspace-total-row"><span>Delivery</span><b>Not included</b></div><div className="workspace-total-row total"><span>Estimated total</span><b>{money(subtotal)}</b></div>
-          {budgetTarget>0?<div className={`workspace-budget-card ${budgetState}`}><div className="workspace-budget-heading"><span>Household budget</span><b>{Math.round(progress)}%</b></div><div className="workspace-budget-track"><span style={{width:`${progress}%`}}/></div><div className="workspace-budget-values"><span>Spent {money(subtotal)}</span><b>{remaining<0?money(Math.abs(remaining))+' over':money(Math.max(0,remaining))+' left'}</b></div><small>{budgetState==='over'?'You are over your target. Reduce quantities or swap items.':budgetState==='close'?'Getting close to your planned budget.':'You are within your planned budget.'}</small></div>:<button className="workspace-light-button" onClick={props.onEditHousehold}>Set a household budget</button>}
-          <div className="workspace-checkout-honesty"><b>Retailer checkout is not connected yet</b><span>This basket is for planning and review. It does not place an order or reserve stock.</span></div><button className="workspace-primary-button" disabled title="Checkout will be enabled after a real retailer integration is connected.">Continue to retailer <ArrowRight size={15}/></button><p className="workspace-subnote">Sample prices are demonstrations. Final price, availability and delivery are confirmed by the retailer.</p>
+      <PageHeading eyebrow="YOUR MULTI-STORE BASKET" title="One basket. Connected businesses." description="Keep shopping across different merchants. Each store keeps its own items, prices and fulfilment rules, ready for one checkout session." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('marketplace')}><ArrowLeft size={15}/> Find more businesses</button>}/>
+      {merchantGroups.length ? <div className="workspace-basket-layout">
+        <div className="workspace-basket-list">
+          {merchantGroups.map(group=><section className="workspace-basket-merchant" key={group.storeId}>
+            <header><div><span className="workspace-kicker">{group.retailerName}</span><h2>{group.storeName}</h2><small>{group.lines.length} item{group.lines.length===1?'':'s'} from this location</small></div><button className="workspace-light-button" onClick={()=>props.onSelectStore(group.storeId)}>Shop this store <ArrowRight size={14}/></button></header>
+            <div className="workspace-basket-merchant-items">
+              {group.lines.map(line=><article className="workspace-basket-item" key={group.storeId+'-'+line.product.id}>
+                <img src={line.product.image} alt={line.product.name} loading="lazy"/>
+                <div className="workspace-basket-detail"><b>{line.product.name}</b><span>{line.product.detail}</span><small>{money(line.product.price)} / {line.product.unit}</small></div>
+                <div className="workspace-stepper"><button onClick={()=>props.onQuantityAtStore(group.storeId,line.product.id,-1)} aria-label={'Remove one '+line.product.name}><Minus size={13}/></button><b>{line.quantity}</b><button onClick={()=>props.onQuantityAtStore(group.storeId,line.product.id,1)} aria-label={'Add one '+line.product.name}><Plus size={13}/></button></div>
+                <strong>{money(line.product.price*line.quantity)}</strong>
+                <button className="workspace-remove" onClick={()=>props.onQuantityAtStore(group.storeId,line.product.id,-line.quantity)} aria-label={'Remove '+line.product.name}><Trash2 size={16}/></button>
+              </article>)}
+            </div>
+            <footer><span>Store subtotal</span><b>{money(group.subtotal)}</b></footer>
+            <div className="workspace-store-fulfilment">
+              {group.deliveryEnabled?<span><Truck size={14}/> Delivery available {group.defaultDeliveryFee!==null?'· '+money(group.defaultDeliveryFee):'· Fee to be confirmed'}</span>:<span><Truck size={14}/> Delivery not enabled by this store</span>}
+              {group.pickupEnabled?<span><MapPin size={14}/> Store pickup available</span>:null}
+              {group.minimumOrderAmount!==null&&group.subtotal<group.minimumOrderAmount?<small>Minimum order {money(group.minimumOrderAmount)} · Add {money(group.minimumOrderAmount-group.subtotal)} more</small>:null}
+            </div>
+          </section>)}
+        </div>
+        <aside className="workspace-basket-summary"><span className="workspace-kicker">UNIFIED BASKET SUMMARY</span><h2>{count} {count===1?'item':'items'} across {merchantGroups.length} {merchantGroups.length===1?'store':'stores'}</h2>
+          {merchantGroups.map(group=><div className="workspace-total-row" key={group.storeId}><span>{group.retailerName}</span><b>{money(group.subtotal)}</b></div>)}
+          <div className="workspace-total-row total"><span>Products subtotal</span><b>{money(subtotal)}</b></div>
+          <div className="workspace-checkout-honesty"><b>One checkout session is being prepared</b><span>Each merchant receives its own order. Delivery fees, final availability and payment totals must be confirmed by the connected businesses and payment provider.</span></div>
+          <button className="workspace-primary-button" disabled title="Unified payment activation requires a connected payment gateway and merchant settlement setup.">Continue to secure checkout <ArrowRight size={15}/></button>
+          <p className="workspace-subnote">No payment is taken and no order is submitted from this screen yet.</p>
+          {budgetTarget>0?<div className={`workspace-budget-card ${budgetState}`}><div className="workspace-budget-heading"><span>Household budget</span><b>{Math.round(progress)}%</b></div><div className="workspace-budget-track"><span style={{width:`${progress}%`}}/></div><div className="workspace-budget-values"><span>Spent {money(subtotal)}</span><b>{remaining<0?money(Math.abs(remaining))+' over':money(Math.max(0,remaining))+' left'}</b></div></div>:<button className="workspace-light-button" onClick={props.onEditHousehold}>Set a household budget</button>}
         </aside>
-      </div>
+      </div> : <div className="workspace-empty"><ShoppingBasket size={32}/><b>Your basket is empty</b><span>Add products from any connected business. Each store will keep its own fulfilment and price details.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('marketplace')}>Explore the marketplace <ArrowRight size={15}/></button></div>}
     </section>
   }
 
