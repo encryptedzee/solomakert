@@ -549,26 +549,41 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       })
       if (priceError) throw priceError
       const optionGroups = productOptionGroupsText.split('\n').map(line => {
-        const [name,type,valuesText] = line.split('|').map(value => value.trim())
-        return { name, selectionType: type === 'multiple' ? 'multiple' : 'single', values: (valuesText ?? '').split(',').map(value => value.trim()).filter(Boolean) }
+        const [rawName,type,valuesText] = line.split('|').map(value => value.trim())
+        const isRequired = Boolean(rawName?.endsWith('!'))
+        const name = (rawName ?? '').replace(/!$/, '').trim()
+        const values = (valuesText ?? '').split(',').map(value => {
+          const entry = value.trim()
+          if (!entry) return null
+          const separator = entry.lastIndexOf(':')
+          if (separator < 0) return { name: entry, priceDelta: 0 }
+          const optionName = entry.slice(0, separator).trim()
+          const rawPrice = entry.slice(separator + 1).trim().replace(/^(TZS|TSh)\s*/i, '').replaceAll(',', '')
+          const priceDelta = Number(rawPrice)
+          if (!optionName || !Number.isFinite(priceDelta) || priceDelta < 0) {
+            throw new Error('Use option name:extra price, for example Large:2500. Prices must be zero or more TZS.')
+          }
+          return { name: optionName, priceDelta }
+        }).filter((value): value is { name: string; priceDelta: number } => value !== null)
+        return { name, isRequired, selectionType: type === 'multiple' ? 'multiple' as const : 'single' as const, values }
       }).filter(group => group.name || group.values.length)
       for (const group of optionGroups) {
-        if (!group.name || !group.values.length) throw new Error('Each option line must use: group name | single or multiple | option 1, option 2.')
+        if (!group.name || !group.values.length) throw new Error('Each option line must use: group name[!] | single or multiple | option name[:extra TZS], option 2.')
         const { data: createdGroup, error: groupError } = await supabase.from('retailer_product_option_groups').insert({
           retailer_id: retailer.id,
           retailer_product_id: listing.id,
           name: group.name,
           selection_type: group.selectionType,
-          minimum_selected: 0,
+          minimum_selected: group.isRequired ? 1 : 0,
           maximum_selected: group.selectionType === 'multiple' ? group.values.length : 1,
-          is_required: false,
+          is_required: group.isRequired,
         }).select('id').single()
         if (groupError || !createdGroup) throw groupError ?? new Error('A product option group could not be saved.')
-        const { error: optionError } = await supabase.from('retailer_product_options').insert(group.values.map((name,index) => ({
+        const { error: optionError } = await supabase.from('retailer_product_options').insert(group.values.map((option,index) => ({
           option_group_id: createdGroup.id,
           retailer_id: retailer.id,
-          name,
-          price_delta: 0,
+          name: option.name,
+          price_delta: option.priceDelta,
           sort_order: index,
         })))
         if (optionError) throw optionError
@@ -1100,8 +1115,8 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
             <div className="merchant-form-grid"><label>SKU / internal code<input value={productSku} onChange={event => setProductSku(event.target.value)} required placeholder="TOM-001"/></label><label>Price (TZS)<input type="number" value={productPrice} onChange={event => setProductPrice(event.target.value)} min="0" step="1" required placeholder="3500"/></label><label>Pack quantity<input type="number" value={productPack} onChange={event => setProductPack(event.target.value)} min="0.001" step="0.001"/></label><label>Unit<input value={productUnit} onChange={event => setProductUnit(event.target.value)} placeholder="each / kg / size"/></label><label>Brand<input value={productBrand} onChange={event => setProductBrand(event.target.value)} placeholder="Optional"/></label><label>Category label<input value={productCategory} onChange={event => setProductCategory(event.target.value)} placeholder="Grocery / Men's wear"/></label></div>
             <label>Listing type<select value={productListingType} onChange={event => setProductListingType(event.target.value)}><option value="product">General product</option><option value="grocery">Grocery</option><option value="prepared_meal">Ready-made meal</option><option value="fashion_item">Fashion item</option><option value="digital_item">Digital item</option><option value="service">Service</option><option value="other">Other</option></select></label>
             <label>Image URL (optional)<input type="url" value={productImage} onChange={event => setProductImage(event.target.value)} placeholder="https://…"/></label>
-            <label>Product options (optional)<textarea value={productOptionGroupsText} onChange={event => setProductOptionGroupsText(event.target.value)} rows={4} placeholder={'Size | single | Small, Medium, Large\\nColour | single | Black, Navy, White\\nAdd-ons | multiple | Extra cheese, Avocado'}/></label>
-            <small className="merchant-field-help">One option group per line: group name | single or multiple | option names separated by commas. These can represent clothing sizes/colours or meal add-ons.</small>
+            <label>Product options (optional)<textarea value={productOptionGroupsText} onChange={event => setProductOptionGroupsText(event.target.value)} rows={4} placeholder={'Size! | single | Regular:0, Large:2500\\nColour | single | Black, Navy\\nAdd-ons | multiple | Extra cheese:1500, Avocado:1200'}/></label>
+            <small className="merchant-field-help">One group per line: group name[!] | single or multiple | option name:extra TZS. Add ! after a group name to require a choice. Leave off :price for an included option. Example: Extra cheese:1500.</small>
             <button className="merchant-primary" disabled={productBusy}>{productBusy ? 'Saving product…' : 'Save as draft'} <Plus size={15}/></button>
           </form>}
         </section><section className="merchant-panel"><div className="merchant-panel-head"><div><h2>Bulk catalogue upload</h2><p>Bring your first product list into your workspace.</p></div></div>{currentStore ? <CsvImport retailerId={retailer.id} storeId={currentStore.id} onImported={() => void loadData(true)}/> : <p className="merchant-muted">Add a location to enable CSV import.</p>}</section></div>
