@@ -7,13 +7,15 @@ import {ArrowRight,ChevronDown,ChevronRight,Heart,Leaf,Minus,Plus,Search,Shoppin
 import { products } from './data/catalogue';
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 export default function App(){
-const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<number,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<number[]>(()=>{try{const raw=window.localStorage.getItem('solo-basket:saved-products:v1');const parsed:unknown=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter((id):id is number=>typeof id==='number'&&Number.isSafeInteger(id)&&id>0):[]}catch{return []}}),[showBasket,setShowBasket]=useState(false),[sort,setSort]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false);
+const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basket,setBasket]=useState<Record<number,number>>(()=>readBasketSnapshot()?.basket??{}),[saved,setSaved]=useState<number[]>([]),[showBasket,setShowBasket]=useState(false),[sort,setSort]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false);
 const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[basketId,setBasketId]=useState<string|null>(null),[syncMessage,setSyncMessage]=useState('');
 const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotOwnerId]=useState<string|null>(()=>readBasketSnapshot()?.ownerUserId??null);
 const account=useShopperAccount();
 const signedIn=Boolean(account.session?.user);
 useEffect(()=>{if(!showBasket&&!showAccount&&!showHousehold&&!showPlanPreview)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==='Escape'){setShowBasket(false);setShowAccount(false);setShowHousehold(false);setShowPlanPreview(false);setShowAccountMenu(false);}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[showBasket,showAccount,showHousehold,showPlanPreview]);
-useEffect(()=>{try{window.localStorage.setItem('solo-basket:saved-products:v1',JSON.stringify(saved));}catch{}},[saved]);
+const savedStorageKey=signedIn&&account.session?.user?`solo-basket:saved-products:v1:${account.session.user.id}`:'solo-basket:saved-products:v1:guest';
+useEffect(()=>{try{const raw=window.localStorage.getItem(savedStorageKey);const parsed:unknown=raw?JSON.parse(raw):[];setSaved(Array.isArray(parsed)?parsed.filter((id):id is number=>typeof id==='number'&&Number.isSafeInteger(id)&&id>0):[]);}catch{setSaved([]);}},[savedStorageKey]);
+useEffect(()=>{try{window.localStorage.setItem(savedStorageKey,JSON.stringify(saved));}catch{}},[saved,savedStorageKey]);
 useEffect(()=>{if(signedIn&&!account.accountLoading&&!account.household)setShowHousehold(true);},[signedIn,account.accountLoading,account.household?.id]);
 useEffect(()=>{
   if(account.accountLoading)return;
