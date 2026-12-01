@@ -7,6 +7,8 @@ import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utens
 import { products as sampleProducts } from './data/catalogue';
 import { useShopperCatalogue } from './data/useShopperCatalogue';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
+import ShopperPages, { type ShopperPage } from './components/ShopperPages';
+import type { MealPlanRecord, PlannedMealRecord } from './lib/useShopperAccount';
 const money=(v:number)=>new Intl.NumberFormat('en-TZ',{style:'currency',currency:'TZS',maximumFractionDigits:0}).format(v);
 const GUEST_MEAL_PLANS_KEY='solo-basket:guest-meal-plans:v1';
 const readGuestMealPlans=():MealPlanRecord[]=>{try{const value=JSON.parse(window.localStorage.getItem(GUEST_MEAL_PLANS_KEY)??'[]') as unknown;return Array.isArray(value)?value as MealPlanRecord[]:[]}catch{return[]}};
