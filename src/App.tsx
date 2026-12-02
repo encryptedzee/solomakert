@@ -4,7 +4,7 @@ import HouseholdDialog from './components/HouseholdDialog';
 import {useShopperAccount} from './lib/useShopperAccount';
 import { supabase } from './lib/supabase';
 import {readBasketSnapshot,readStoreBasketSnapshot,writeStoreBasketSnapshot} from './lib/basketStorage';
-import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,Check,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings,Store,ClipboardList} from 'lucide-react';
+import {ArrowRight,ChevronDown,Heart,Minus,Plus,Search,ShoppingBasket,Utensils,Check,X,Trash2,UserRound,LogOut,CalendarDays,House,MapPin,Flame,Settings,Store,ClipboardList} from 'lucide-react';
 import { products as sampleProducts, type Product, type ProductOptionGroup } from './data/catalogue';
 const EMPTY_PRODUCTS_BY_STORE:Record<string,typeof sampleProducts>={};
 import { useShopperCatalogue } from './data/useShopperCatalogue';
@@ -550,7 +550,7 @@ const categoryOptions=['All items',...Array.from(new Set(catalogueProducts.map(p
 
 if(isMerchantRoute)return <MerchantPortal onExit={()=>{window.history.pushState({},'','/');setIsMerchantRoute(false);}}/>;
 return <div className="app-shell">
-{showSplash&&<ShopperSplash onFinish={finishSplash}/>}
+{showSplash&&<ShopperSplash isReady={!liveCatalogue.loading&&!account.accountLoading} onFinish={finishSplash}/>}
 <div className="sr-only" aria-live="polite" aria-atomic="true">Basket contains {count} items with a subtotal of {money(subtotal)}.</div>
 <main className="main-content">
   <header className="topbar sb-global-header">
