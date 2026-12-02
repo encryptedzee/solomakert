@@ -654,7 +654,7 @@ return <div className="app-shell">
       email={account.session?.user.email??''}
       shopperAnalyticsConsent={account.shopperAnalyticsConsent}
       onChangePage={goToPage}
-      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical);void handleSelectStore(storeId);goToPage('shop');}}
+      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical??'grocery');void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
       onQuantity={qty}
       basketLines={allBasketLines}
