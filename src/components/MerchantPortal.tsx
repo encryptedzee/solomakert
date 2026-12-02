@@ -981,14 +981,23 @@ export default function MerchantPortal({ onExit }: { onExit: () => void }) {
       supabase.from('user_notifications').select('*').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(8),
     ])
     if (jobResult.error) { setMessage(jobResult.error.message); return }
-    if (notificationResult.error) { setMessage(notificationResult.error.message); return }
     const jobs = jobResult.data ?? []
     setDriverJobs(jobs)
-    setDriverNotifications(notificationResult.data ?? [])
+    if (notificationResult.error) {
+      // Assignment notifications are supplemental; they must not hide active delivery tasks.
+      setDriverNotifications([])
+      setMessage('Your delivery tasks loaded, but notifications could not be refreshed.')
+    } else {
+      setDriverNotifications(notificationResult.data ?? [])
+    }
     const orderIds = jobs.map(job => job.order_id)
     if (orderIds.length) {
       const { data: orderRows, error: orderError } = await supabase.from('merchant_orders').select('*').in('id', orderIds)
-      if (orderError) { setMessage(orderError.message); return }
+      if (orderError) {
+        setDriverOrders([])
+        setMessage('Your delivery tasks loaded, but order details could not be refreshed.')
+        return
+      }
       setDriverOrders(orderRows ?? [])
     } else setDriverOrders([])
   }, [session?.user.id])
