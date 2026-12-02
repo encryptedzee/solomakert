@@ -46,8 +46,15 @@ const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotO
 const account=useShopperAccount();
 const liveCatalogue=useShopperCatalogue();
 const productsByStore=liveCatalogue.catalogue?.productsByStore??EMPTY_PRODUCTS_BY_STORE;
-const catalogueProducts=liveCatalogue.catalogue?.stores.length?(productsByStore[liveCatalogue.selectedStoreId??'']??[]):sampleProducts;
-const storeProductsById:Record<string,typeof sampleProducts>=liveCatalogue.catalogue?.stores.length?productsByStore:{'__sample__':sampleProducts};
+// Demonstration products are only available before a shopper enters a real merchant.
+// Once a merchant is selected, never substitute another store's sample catalogue.
+const hasSelectedMerchant=Boolean(liveCatalogue.selectedStoreId);
+const catalogueProducts=hasSelectedMerchant
+  ? (productsByStore[liveCatalogue.selectedStoreId!]??[])
+  : sampleProducts;
+const storeProductsById:Record<string,typeof sampleProducts>=hasSelectedMerchant
+  ? productsByStore
+  : {'__sample__':sampleProducts};
 const currentBasketKey=liveCatalogue.selectedStoreId??'__sample__';
 const basket=basketByStoreId[currentBasketKey]??{};
 const setBasket=(update:Record<string,number>|((previous:Record<string,number>)=>Record<string,number>))=>{
@@ -655,7 +662,7 @@ return <div className="app-shell">
       email={account.session?.user.email??''}
       shopperAnalyticsConsent={account.shopperAnalyticsConsent}
       onChangePage={goToPage}
-      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical??'general');void handleSelectStore(storeId);goToPage('shop');}}
+      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical??'general');setCategory('All items');setQuery('');setSavedOnly(false);setShowAllProducts(true);void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
       onQuantity={qty}
       basketLines={allBasketLines}
