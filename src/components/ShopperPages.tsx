@@ -97,6 +97,7 @@ type BasketLine = {
   storeId: string
   storeName: string
   retailerName: string
+  vertical: string
   deliveryEnabled: boolean
   pickupEnabled: boolean
   defaultDeliveryFee: number | null
@@ -321,6 +322,7 @@ export default function ShopperPages(props: Props) {
         storeId: line.storeId,
         storeName: line.storeName,
         retailerName: line.retailerName,
+        vertical: line.vertical,
         deliveryEnabled: line.deliveryEnabled,
         pickupEnabled: line.pickupEnabled,
         defaultDeliveryFee: line.defaultDeliveryFee,
@@ -682,7 +684,7 @@ export default function ShopperPages(props: Props) {
       {merchantGroups.length ? <div className="workspace-basket-layout">
         <div className="workspace-basket-list">
           {merchantGroups.map(group=><section className="workspace-basket-merchant" key={group.storeId}>
-            <header><div><span className="workspace-kicker">{group.retailerName}</span><h2>{group.storeName}</h2><small>{group.lines.length} item{group.lines.length===1?'':'s'} from this location</small></div><button className="workspace-light-button" onClick={()=>props.onSelectStore(group.storeId)}>Shop this store <ArrowRight size={14}/></button></header>
+            <header><div><span className="workspace-kicker">{group.retailerName}</span><h2>{group.storeName}</h2><small>{group.lines.length} item{group.lines.length===1?'':'s'} from this location</small></div><button className="workspace-light-button" onClick={()=>props.onSelectStore(group.storeId,group.vertical)}>Shop this store <ArrowRight size={14}/></button></header>
             <div className="workspace-basket-merchant-items">
               {group.lines.map(line=><article className="workspace-basket-item" key={group.storeId+'-'+line.product.id}>
                 <img src={line.product.image} alt={line.product.name} loading="lazy"/>
