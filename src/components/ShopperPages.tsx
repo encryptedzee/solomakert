@@ -666,6 +666,7 @@ export default function ShopperPages(props: Props) {
         storeId: line.storeId,
         storeName: line.storeName,
         retailerName: line.retailerName,
+        vertical: line.vertical,
         deliveryEnabled: line.deliveryEnabled,
         pickupEnabled: line.pickupEnabled,
         defaultDeliveryFee: line.defaultDeliveryFee,
@@ -677,7 +678,7 @@ export default function ShopperPages(props: Props) {
       current.subtotal += line.unitPrice * line.quantity
       groups.set(line.storeId,current)
       return groups
-    },new Map<string,{storeId:string;storeName:string;retailerName:string;deliveryEnabled:boolean;pickupEnabled:boolean;defaultDeliveryFee:number|null;minimumOrderAmount:number|null;lines:typeof props.basketLines;subtotal:number}>()).values())
+    },new Map<string,{storeId:string;storeName:string;retailerName:string;vertical:string;deliveryEnabled:boolean;pickupEnabled:boolean;defaultDeliveryFee:number|null;minimumOrderAmount:number|null;lines:typeof props.basketLines;subtotal:number}>()).values())
 
     return <section className="shopper-workspace">
       <PageHeading eyebrow="YOUR MULTI-STORE BASKET" title="One basket. Connected businesses." description="Keep shopping across different merchants. Each store keeps its own items, prices and fulfilment rules, ready for one checkout session." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('marketplace')}><ArrowLeft size={15}/> Find more businesses</button>}/>
