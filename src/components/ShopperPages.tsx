@@ -131,7 +131,7 @@ type Props = {
   email: string
   shopperAnalyticsConsent: boolean
   onChangePage: (page: ShopperPage) => void
-  onSelectStore: (storeId: string) => void
+  onSelectStore: (storeId: string, vertical?: string) => void
   onSell: () => void
   onQuantity: (id: string, delta: number) => void
   onQuantityAtStore: (storeId: string, id: string, delta: number) => void
