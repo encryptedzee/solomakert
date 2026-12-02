@@ -30,6 +30,7 @@ const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHouseho
 const [selectedOptionsByStoreId,setSelectedOptionsByStoreId]=useState<Record<string,Record<string,string[]>>>({});
 const [selectedProductOptionsByGroup,setSelectedProductOptionsByGroup]=useState<Record<string,string[]>>({});
 const [activePage,setActivePage]=useState<ShopperPage>('marketplace');
+const [activeDepartment,setActiveDepartment]=useState('grocery');
 const [showSplash,setShowSplash]=useState(()=>{
   if(window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver')return false;
   try{return window.sessionStorage.getItem('solo-basket:splash-seen:v1')!=='1'}catch{return true}
@@ -635,6 +636,7 @@ return <div className="app-shell">
       page={activePage}
       products={catalogueProducts}
       selectedStoreName={liveCatalogue.catalogue?.stores.find(store=>store.id===liveCatalogue.selectedStoreId)?.name??''}
+      selectedDepartment={activeDepartment}
       filteredProducts={filtered}
       categories={categoryOptions}
       category={category}
@@ -652,7 +654,7 @@ return <div className="app-shell">
       email={account.session?.user.email??''}
       shopperAnalyticsConsent={account.shopperAnalyticsConsent}
       onChangePage={goToPage}
-      onSelectStore={storeId=>{void handleSelectStore(storeId);goToPage('shop');}}
+      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical);void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
       onQuantity={qty}
       basketLines={allBasketLines}
