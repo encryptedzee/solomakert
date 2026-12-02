@@ -112,7 +112,10 @@ type BasketLine = {
 type Props = {
   page: ShopperPage
   selectedStoreName?: string
+  selectedStoreId?: string | null
   selectedDepartment?: string
+  allProducts?: Product[]
+  basketByStore?: Record<string,Record<string,number>>
   products: Product[]
   filteredProducts: Product[]
   categories: string[]
@@ -136,8 +139,8 @@ type Props = {
   onSell: () => void
   onQuantity: (id: string, delta: number) => void
   onQuantityAtStore: (storeId: string, id: string, delta: number) => void
-  onToggleSaved: (id: string) => void
-  onProduct: (id: string) => void
+  onToggleSaved: (id: string, storeId?: string) => void
+  onProduct: (id: string, storeId?: string) => void
   onEditHousehold: () => void
   onSignIn: () => void
   onSignOut: () => void
@@ -177,26 +180,34 @@ function stockLabel(product: Product): string {
   return 'Stock status unknown'
 }
 
-function ProductGrid({ products, basket, saved, onQuantity, onToggleSaved, onProduct, department }: Pick<Props, 'products'|'basket'|'saved'|'onQuantity'|'onToggleSaved'|'onProduct'> & { department: string }) {
+function ProductGrid({ products, basket, saved, onQuantity, onQuantityAtStore, basketByStore, currentStoreId, onToggleSaved, onProduct, department }: Pick<Props, 'products'|'basket'|'saved'|'onQuantity'|'onQuantityAtStore'|'onToggleSaved'|'onProduct'> & { basketByStore?: Record<string,Record<string,number>>; currentStoreId?: string | null; department: string }) {
   if (!products.length) return <div className="workspace-empty sb-department-empty"><Search size={28}/><b>No published products yet</b><span>This business has not published a priced catalogue for this store. Check back later or return to the marketplace to explore another business.</span></div>
   const variant = ['supermarket','grocery'].includes(department) ? 'grocery' : department
   return <div className={'workspace-product-grid sb-product-grid-' + variant}>
-    {products.map(product => <article className={'workspace-product-card sb-product-card-' + variant} key={product.id}>
-      <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
-      <div className="workspace-product-copy">
-        {variant === 'restaurant' && <span className="sb-card-context">FROM THE MENU</span>}
-        {variant === 'fashion' && <span className="sb-card-context">THE COLLECTION</span>}
-        {variant === 'electronics' && <span className="sb-card-context">DEVICE & TECH</span>}
-        {variant === 'beauty' && <span className="sb-card-context">BEAUTY & CARE</span>}
-        <button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button>
-        <p>{product.detail}</p>
-        {product.listingType==='prepared_meal'&&<span className="workspace-menu-item-label">Restaurant menu item</span>}
-        {(product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable))&&<span className="workspace-customise-label">Customise options</span>}
-        <span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span>
-        <span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span>
-        <div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && basket[product.id] >= product.quantityAvailable)} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? onProduct(product.id) : onQuantity(product.id, 1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? 'Choose options' : 'Add'} <Plus size={13}/></button>}</div>
-      </div>
-    </article>)}
+    {products.map(product => {
+      const storeId = product.storeId ?? currentStoreId ?? '__sample__'
+      const storeBasket = basketByStore?.[storeId] ?? (storeId === currentStoreId || storeId === '__sample__' ? basket : {})
+      const quantity = storeBasket[product.id] ?? 0
+      const changeQuantity = (delta: number) => product.storeId
+        ? onQuantityAtStore(storeId, product.id, delta)
+        : onQuantity(product.id, delta)
+      return <article className={'workspace-product-card sb-product-card-' + variant} key={storeId + ':' + product.id}>
+        <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id, storeId)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
+        <div className="workspace-product-copy">
+          {variant === 'restaurant' && <span className="sb-card-context">FROM THE MENU</span>}
+          {variant === 'fashion' && <span className="sb-card-context">THE COLLECTION</span>}
+          {variant === 'electronics' && <span className="sb-card-context">DEVICE & TECH</span>}
+          {variant === 'beauty' && <span className="sb-card-context">BEAUTY & CARE</span>}
+          <button className="workspace-product-name" onClick={() => onProduct(product.id, storeId)}>{product.name}</button>
+          <p>{product.detail}</p>
+          {product.listingType==='prepared_meal'&&<span className="workspace-menu-item-label">Restaurant menu item</span>}
+          {(product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable))&&<span className="workspace-customise-label">Customise options</span>}
+          <span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span>
+          <span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span>
+          <div className="workspace-product-bottom"><b>{money(product.price)}</b>{quantity ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => changeQuantity(-1)}><Minus size={13}/></button><b>{quantity}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && quantity >= product.quantityAvailable)} onClick={() => changeQuantity(1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? onProduct(product.id, storeId) : changeQuantity(1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? 'Choose options' : 'Add'} <Plus size={13}/></button>}</div>
+        </div>
+      </article>
+    })}
   </div>
 }
 
@@ -320,7 +331,7 @@ export default function ShopperPages(props: Props) {
     return () => { cancelled = true }
   }, [page])
 
-  const savedProducts = products.filter(product => saved.includes(product.id))
+  const savedProducts = (props.allProducts ?? products).filter(product => saved.includes(product.id))
   const basketProducts = products.filter(product => (basket[product.id] ?? 0) > 0)
   const remaining = budgetTarget - subtotal
   const progress = budgetTarget > 0 ? Math.min(100, subtotal / budgetTarget * 100) : 0
@@ -574,7 +585,7 @@ export default function ShopperPages(props: Props) {
         </div>
       </div>
       <div className="workspace-filter-row">{props.categories.map(option => <button key={option} onClick={() => props.onCategory(option)} className={props.category===option?'workspace-filter-chip active':'workspace-filter-chip'}>{option}</button>)}</div>
-      <ProductGrid products={props.filteredProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department={props.selectedDepartment ?? 'grocery'}/>
+      <ProductGrid products={props.filteredProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onQuantityAtStore={props.onQuantityAtStore} basketByStore={props.basketByStore} currentStoreId={props.selectedStoreId} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department={props.selectedDepartment ?? 'grocery'}/>
     </section>
   }
 
@@ -730,8 +741,8 @@ export default function ShopperPages(props: Props) {
 
   if (page === 'saved') {
     return <section className="shopper-workspace">
-      <PageHeading eyebrow="YOUR COLLECTION" title="Saved for later" description="Keep the groceries you buy often or want to remember for another shop." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('shop')}><Search size={16}/> Discover products</button>}/>
-      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department={props.selectedDepartment ?? 'grocery'}/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Find products <ArrowRight size={15}/></button></div>}
+      <PageHeading eyebrow="YOUR COLLECTION" title="Saved for later" description="Keep products from every connected business in one place." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('marketplace')}><Search size={16}/> Discover businesses</button>}/>
+      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} basketByStore={props.basketByStore} currentStoreId={props.selectedStoreId} saved={saved} onQuantity={props.onQuantity} onQuantityAtStore={props.onQuantityAtStore} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department="grocery"/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('marketplace')}>Find businesses <ArrowRight size={15}/></button></div>}
     </section>
   }
 
