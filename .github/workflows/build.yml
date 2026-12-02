@@ -7,6 +7,7 @@ on:
       - feature/phase-2-shopper-experience
   pull_request:
     branches:
+      - feature/phase-1-shopper-foundation
       - main
 
 jobs:
