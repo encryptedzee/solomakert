@@ -39,18 +39,23 @@ export default function ShopperOrders({ householdId, signedIn, onSignIn }: { hou
   const previousStatuses = useRef(new Map<string,string>())
 
   const loadOrders = useCallback(async (quiet = false) => {
-    if (!supabase || !signedIn || !householdId) { setOrders([]); setNotifications([]); setLoading(false); return }
+    if (!supabase || !signedIn || !householdId) { previousStatuses.current.clear(); setOrders([]); setNotifications([]); setLoading(false); return }
     if (quiet) setRefreshing(true); else setLoading(true)
     try {
       const [{ data: orderRows, error }, { data: authData }] = await Promise.all([supabase.from('merchant_orders').select('*').eq('household_id',householdId).order('created_at',{ascending:false}).limit(100), supabase.auth.getUser()])
       if (error) throw error
       if (authData.user) {
         const { data: notificationRows, error: notificationError } = await (supabase as any).from('user_notifications').select('id,title,body,created_at,read_at,notification_type').eq('user_id',authData.user.id).order('created_at',{ascending:false}).limit(20)
-        if (notificationError) throw notificationError
-        setNotifications(notificationRows ?? [])
+        if (notificationError) {
+          // Notification availability must never block access to order history or delivery tracking.
+          setNotifications([])
+          setMessage('Your orders loaded, but notifications could not be refreshed.')
+        } else {
+          setNotifications(notificationRows ?? [])
+        }
       }
       const ids = (orderRows ?? []).map(order => order.id)
-      if (!ids.length) { setOrders([]); return }
+      if (!ids.length) { previousStatuses.current.clear(); setOrders([]); return }
       const [itemResult,eventResult,deliveryResult] = await Promise.all([
         supabase.from('merchant_order_items').select('*').in('order_id',ids),
         supabase.from('merchant_order_status_events').select('*').in('order_id',ids).order('occurred_at',{ascending:true}),
