@@ -162,9 +162,11 @@ export default function ShopperMarketplace({ onSelectStore, onSell }: { onSelect
         </div>
       </div>
       <div className="sb-marketplace-hero-media" aria-label="A preview of the shopping departments">
-        <div className="sb-marketplace-hero-photo sb-marketplace-photo-main"><img src={categories[0].image} alt="Fresh produce at a market" loading="eager"/><span>SUPERMARKETS</span></div>
-        <div className="sb-marketplace-hero-photo sb-marketplace-photo-food"><img src={categories[1].image} alt="Restaurant dining" loading="lazy"/><span>RESTAURANTS</span></div>
-        <div className="sb-marketplace-floating-label"><b>More to discover</b><span>Style · Technology · Home</span></div>
+        <div className="sb-marketplace-hero-photo"><img src={categories[0].image} alt="Fresh produce at a market" loading="eager"/><span>SUPERMARKETS</span></div>
+        <div className="sb-marketplace-hero-photo"><img src={categories[1].image} alt="Restaurant dining" loading="lazy"/><span>RESTAURANTS</span></div>
+        <div className="sb-marketplace-hero-photo"><img src={categories[2].image} alt="Fashion and clothing" loading="lazy"/><span>FASHION</span></div>
+        <div className="sb-marketplace-hero-photo"><img src={categories[3].image} alt="Technology products" loading="lazy"/><span>TECHNOLOGY</span></div>
+        <div className="sb-marketplace-floating-label"><b>More to discover</b><span>Beauty · Home · Services</span></div>
       </div>
       <div className="sb-marketplace-hero-foot"><span>{businesses.length} connected {businesses.length === 1 ? 'business' : 'businesses'}</span><span>Only published, connected businesses appear in the directory.</span></div>
     </section>
