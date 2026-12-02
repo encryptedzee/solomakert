@@ -101,6 +101,44 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
   const stores = new Map<string, ShopperStore>()
   const productsByStore = new Map<string, Product>()
 
+  // Keep a selected active store discoverable even when it has no priced
+  // products yet. This prevents the selector from silently switching stores
+  // and lets the shopper see a truthful empty-catalogue state.
+  if (selectedStoreId) {
+    const { data: selectedStore, error: selectedStoreError } = await supabase
+      .from('stores')
+      .select('*')
+      .eq('id', selectedStoreId)
+      .eq('status', 'active')
+      .maybeSingle()
+    if (selectedStoreError) throw selectedStoreError
+    if (selectedStore) {
+      const [{ data: retailer, error: retailerError }, { data: storefront, error: storefrontError }] = await Promise.all([
+        supabase.from('retailers').select('name').eq('id', selectedStore.retailer_id).eq('status', 'active').maybeSingle(),
+        supabase.from('merchant_storefronts').select('primary_vertical').eq('retailer_id', selectedStore.retailer_id).eq('is_published', true).maybeSingle(),
+      ])
+      if (retailerError) throw retailerError
+      if (storefrontError) throw storefrontError
+      if (retailer && storefront) {
+        stores.set(selectedStore.id, {
+          id: selectedStore.id,
+          name: selectedStore.name,
+          retailerId: selectedStore.retailer_id,
+          retailerName: retailer.name,
+          vertical: storefront.primary_vertical,
+          deliveryEnabled: selectedStore.delivery_enabled,
+          pickupEnabled: selectedStore.pickup_enabled,
+          defaultDeliveryFee: selectedStore.default_delivery_fee,
+          minimumOrderAmount: selectedStore.minimum_order_amount,
+          city: selectedStore.city,
+          address: selectedStore.address_line,
+          latitude: selectedStore.latitude,
+          longitude: selectedStore.longitude,
+        })
+      }
+    }
+  }
+
   for (const unknownRow of (data ?? []) as unknown as LiveRow[]) {
     if (!unknownRow.product_catalog || !unknownRow.retailers) continue
     const activePrices = (unknownRow.store_prices ?? [])
