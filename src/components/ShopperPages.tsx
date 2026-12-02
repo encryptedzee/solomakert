@@ -110,6 +110,8 @@ type BasketLine = {
 
 type Props = {
   page: ShopperPage
+  selectedStoreName?: string
+  selectedDepartment?: string
   products: Product[]
   filteredProducts: Product[]
   categories: string[]
@@ -183,6 +185,17 @@ function ProductGrid({ products, basket, saved, onQuantity, onToggleSaved, onPro
     </article>)}
   </div>
 }
+
+const departmentExperience: Record<string, { label: string; title: string; description: string; eyebrow: string }> = {
+  grocery: { label: 'Supermarkets', title: 'Shop fresh. Stock up well.', description: 'Browse everyday essentials from this connected supermarket. Product prices and availability come from the merchant catalogue.', eyebrow: 'SUPERMARKET EXPERIENCE' },
+  supermarket: { label: 'Supermarkets', title: 'Shop fresh. Stock up well.', description: 'Browse everyday essentials from this connected supermarket. Product prices and availability come from the merchant catalogue.', eyebrow: 'SUPERMARKET EXPERIENCE' },
+  restaurant: { label: 'Restaurants', title: 'Discover the menu.', description: 'Explore prepared meals and menu items from this restaurant. Each business manages its own menu and fulfilment.', eyebrow: 'RESTAURANT EXPERIENCE' },
+  fashion: { label: 'Fashion', title: 'Find your next favourite.', description: 'Explore clothing, footwear and accessories from this connected fashion store.', eyebrow: 'FASHION EXPERIENCE' },
+  electronics: { label: 'Electronics', title: 'Technology, ready to explore.', description: 'Browse devices, accessories and technology products from this connected business.', eyebrow: 'TECHNOLOGY EXPERIENCE' },
+  beauty: { label: 'Beauty & care', title: 'Everyday care and more.', description: 'Explore beauty, skincare and personal care from this connected business.', eyebrow: 'BEAUTY & CARE EXPERIENCE' },
+  home_living: { label: 'Home & living', title: 'Make more of your space.', description: 'Browse homeware, furniture and useful products for everyday living.', eyebrow: 'HOME & LIVING EXPERIENCE' },
+  services: { label: 'Services', title: 'Find the service you need.', description: 'Explore services offered by this connected business.', eyebrow: 'SERVICES EXPERIENCE' },
+};
 
 export default function ShopperPages(props: Props) {
   const { page, products, basket, saved, subtotal, count, budgetTarget, budgetState, household, preferences, plans, signedIn, email } = props
@@ -517,8 +530,34 @@ export default function ShopperPages(props: Props) {
     setPlanMessage(`Added ${packTotals.length} matched grocery product line(s) from ${allMeals.length} meal(s), rounding up to whole packs. Review quantities and unmatched ingredients before checkout.${unmatchedText}`)
     props.onChangePage('basket')
   }  if (page === 'shop') {
-    return <section className="shopper-workspace">
-      <PageHeading eyebrow="THE SHOP" title="Find your everyday essentials" description="Browse the available catalogue, check pack sizes and build your basket." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>}/>
+    const department = departmentExperience[props.selectedDepartment ?? 'grocery'] ?? departmentExperience.grocery
+    const title = props.selectedStoreName ? props.selectedStoreName : department.title
+    const description = props.selectedStoreName
+      ? department.description
+      : 'Choose a connected business from the marketplace to see its catalogue.'
+    return <section className={'shopper-workspace sb-department-workspace sb-department-' + (props.selectedDepartment ?? 'grocery')}>
+      <div className="sb-department-intro">
+        <div className="sb-department-intro-copy">
+          <button className="sb-back-marketplace" onClick={() => props.onChangePage('marketplace')}><ArrowLeft size={14}/> Back to marketplace</button>
+          <span className="workspace-eyebrow">{department.eyebrow}</span>
+          <h1>{title}</h1>
+          <p>{description}</p>
+          <div className="sb-department-meta"><span><ShoppingBasket size={14}/> Shared Solo Basket checkout</span><span><Store size={14}/> Merchant-specific catalogue</span></div>
+        </div>
+        <div className="sb-department-intro-aside">
+          <div className="sb-department-icon"><ShoppingBasket size={24}/></div>
+          <span>ONE CONNECTED EXPERIENCE</span>
+          <b>One basket.<br/>One checkout.</b>
+          <small>Your selected business keeps its own prices, stock and fulfilment settings.</small>
+        </div>
+      </div>
+      <div className="sb-department-toolbar">
+        <div><span className="workspace-eyebrow">THE CATALOGUE</span><h2>Explore products</h2></div>
+        <div className="sb-department-actions">
+          {(props.selectedDepartment === 'grocery' || props.selectedDepartment === 'supermarket') && <button className="workspace-light-button" onClick={() => props.onChangePage('plan')}><CalendarDays size={15}/> Meal planner</button>}
+          <button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>
+        </div>
+      </div>
       <div className="workspace-filter-row">{props.categories.map(option => <button key={option} onClick={() => props.onCategory(option)} className={props.category===option?'workspace-filter-chip active':'workspace-filter-chip'}>{option}</button>)}</div>
       <ProductGrid products={props.filteredProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>
     </section>
