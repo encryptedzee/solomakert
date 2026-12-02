@@ -330,6 +330,7 @@ const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantitie
       storeId,
       storeName:store?.name??'Sample catalogue',
       retailerName:store?.retailerName??'Solo Basket sample catalogue',
+      vertical:store?.vertical??'grocery',
       deliveryEnabled:store?.deliveryEnabled??false,
       pickupEnabled:store?.pickupEnabled??false,
       defaultDeliveryFee:store?.defaultDeliveryFee??null,
@@ -654,7 +655,7 @@ return <div className="app-shell">
       email={account.session?.user.email??''}
       shopperAnalyticsConsent={account.shopperAnalyticsConsent}
       onChangePage={goToPage}
-      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical??activeDepartment);void handleSelectStore(storeId);goToPage('shop');}}
+      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical??'general');void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
       onQuantity={qty}
       basketLines={allBasketLines}
