@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/phase-1-shopper-foundation
+      - feature/phase-2-shopper-experience
   pull_request:
     branches:
       - main
