@@ -731,7 +731,7 @@ export default function ShopperPages(props: Props) {
   if (page === 'saved') {
     return <section className="shopper-workspace">
       <PageHeading eyebrow="YOUR COLLECTION" title="Saved for later" description="Keep the groceries you buy often or want to remember for another shop." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('shop')}><Search size={16}/> Discover products</button>}/>
-      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Find products <ArrowRight size={15}/></button></div>}
+      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department={props.selectedDepartment ?? 'grocery'}/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Find products <ArrowRight size={15}/></button></div>}
     </section>
   }
 
