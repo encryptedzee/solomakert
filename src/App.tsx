@@ -588,7 +588,7 @@ return <div className="app-shell">
   </header>
   <div className="page-wrap">
     {liveCatalogue.loading?<div className="sync-notice" role="status">Checking retailer catalogue…</div>:null}
-    {liveCatalogue.error?<div className="sync-notice" role="status">Retailer catalogue unavailable. Showing sample products. {liveCatalogue.error}</div>:null}
+    {liveCatalogue.error?<div className="sync-notice" role="status">{hasSelectedMerchant?'This merchant catalogue could not be loaded. Live products are hidden until the connection is restored.':'The retailer catalogue could not be loaded. The marketplace is showing clearly labelled demonstration products.'} {liveCatalogue.error}</div>:null}
     {liveCatalogue.catalogue?.message?<div className="sync-notice" role="status">{liveCatalogue.catalogue.message}</div>:null}
     {syncMessage?<div className="sync-notice" role="status">{syncMessage}<button onClick={()=>setSyncMessage('')} aria-label="Dismiss notice"><X size={14}/></button></div>:null}
     {count>0&&(liveCatalogue.catalogue?.stores.length??0)>1?<p className="catalogue-note">Each store keeps its own basket. Your selected stores can be reviewed together before checkout.</p>:null}
