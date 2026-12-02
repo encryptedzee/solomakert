@@ -1,19 +1,31 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { ShoppingBasket } from 'lucide-react'
 
 type Props = {
+  isReady: boolean
   onFinish: () => void
 }
 
 /**
- * Short first-visit introduction. The shopper application mounts behind this
- * overlay, so catalogue and account requests can load during the transition.
+ * The shopper application is mounted behind this overlay. Keep the short
+ * brand introduction visible while the initial catalogue/account state loads,
+ * with a maximum wait so a slow network never traps the customer.
  */
-export default function ShopperSplash({ onFinish }: Props) {
+export default function ShopperSplash({ isReady, onFinish }: Props) {
+  const startedAt = useRef(Date.now())
+
   useEffect(() => {
-    const timeout = window.setTimeout(onFinish, 1450)
-    return () => window.clearTimeout(timeout)
+    const fallback = window.setTimeout(onFinish, 2600)
+    return () => window.clearTimeout(fallback)
   }, [onFinish])
+
+  useEffect(() => {
+    if (!isReady) return
+    const elapsed = Date.now() - startedAt.current
+    const remaining = Math.max(0, 950 - elapsed)
+    const readyTimer = window.setTimeout(onFinish, remaining)
+    return () => window.clearTimeout(readyTimer)
+  }, [isReady, onFinish])
 
   return (
     <div className="shopper-splash" role="status" aria-label="Loading Solo Basket">
