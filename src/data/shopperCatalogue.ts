@@ -47,7 +47,7 @@ type LiveRow = {
   }>
 }
 
-export type ShopperStore = { id: string; name: string; retailerId: string; retailerName: string; deliveryEnabled: boolean; pickupEnabled: boolean; defaultDeliveryFee: number | null; minimumOrderAmount: number | null; city: string | null; address: string | null; latitude: number | null; longitude: number | null }
+export type ShopperStore = { id: string; name: string; retailerId: string; retailerName: string; vertical: string; deliveryEnabled: boolean; pickupEnabled: boolean; defaultDeliveryFee: number | null; minimumOrderAmount: number | null; city: string | null; address: string | null; latitude: number | null; longitude: number | null }
 
 export type ShopperCatalogueResult = {
   products: Product[]
@@ -90,6 +90,13 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
 
   if (error) throw error
 
+  const retailerIds = Array.from(new Set(((data ?? []) as unknown as LiveRow[]).map(row => row.retailer_id)))
+  const { data: storefrontRows, error: storefrontError } = retailerIds.length
+    ? await supabase.from('merchant_storefronts').select('retailer_id,primary_vertical').in('retailer_id', retailerIds).eq('is_published', true)
+    : { data: [], error: null }
+  if (storefrontError) throw storefrontError
+  const verticalByRetailerId = new Map((storefrontRows ?? []).map(row => [row.retailer_id, row.primary_vertical]))
+
   const now = Date.now()
   const stores = new Map<string, ShopperStore>()
   const productsByStore = new Map<string, Product>()
@@ -110,6 +117,7 @@ export async function loadShopperCatalogue(selectedStoreId?: string | null): Pro
         name: store.name,
         retailerId: unknownRow.retailer_id,
         retailerName: unknownRow.retailers.name,
+        vertical: verticalByRetailerId.get(unknownRow.retailer_id) ?? 'general',
         deliveryEnabled: store.delivery_enabled,
         pickupEnabled: store.pickup_enabled,
         defaultDeliveryFee: store.default_delivery_fee,
