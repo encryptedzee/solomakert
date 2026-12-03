@@ -1,15 +1,16 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useState} from 'react';
 import AccountDialog from './components/AccountDialog';
 import HouseholdDialog from './components/HouseholdDialog';
 import {useShopperAccount} from './lib/useShopperAccount';
 import { supabase } from './lib/supabase';
 import {readBasketSnapshot,readStoreBasketSnapshot,writeStoreBasketSnapshot} from './lib/basketStorage';
-import {ArrowRight,ChevronDown,Heart,Leaf,Minus,Plus,Search,ShoppingBasket,Utensils,Check,X,Trash2,UserRound,LogOut,CalendarDays,House,Bell,MapPin,Headphones,Flame,Settings,Store,ClipboardList} from 'lucide-react';
+import {ArrowRight,ChevronDown,Heart,Minus,Plus,Search,ShoppingBasket,Utensils,Check,X,Trash2,UserRound,LogOut,CalendarDays,House,MapPin,Flame,Settings,Store,ClipboardList} from 'lucide-react';
 import { products as sampleProducts, type Product, type ProductOptionGroup } from './data/catalogue';
 const EMPTY_PRODUCTS_BY_STORE:Record<string,typeof sampleProducts>={};
 import { useShopperCatalogue } from './data/useShopperCatalogue';
 import { useDialogAccessibility } from './hooks/useDialogAccessibility';
 import ShopperPages, { type ShopperPage } from './components/ShopperPages';
+import ShopperSplash from './components/ShopperSplash';
 import MerchantPortal from './components/MerchantPortal';
 import type { MealPlanRecord, PlannedMealRecord } from './lib/useShopperAccount';
 import type { Json } from './lib/database.types';
@@ -25,10 +26,19 @@ const readInitialStoreBaskets=():Record<string,Record<string,number>>=>{
 const readInitialBasketOwner=()=>readStoreBasketSnapshot()?.ownerUserId??readBasketSnapshot()?.ownerUserId??null;
 export default function App(){
 const [query,setQuery]=useState(''),[category,setCategory]=useState('All items'),[basketByStoreId,setBasketByStoreId]=useState<Record<string,Record<string,number>>>(readInitialStoreBaskets),[saved,setSaved]=useState<string[]>([]),[showBasket,setShowBasket]=useState(false),[savedOnly,setSavedOnly]=useState(false),[showPlanPreview,setShowPlanPreview]=useState(false),[showAccountMenu,setShowAccountMenu]=useState(false),[showAllProducts,setShowAllProducts]=useState(false);
-const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[basketIdsByStore,setBasketIdsByStore]=useState<Record<string,string>>({}),[syncMessage,setSyncMessage]=useState('');
+const [showAccount,setShowAccount]=useState(false),[showHousehold,setShowHousehold]=useState(false),[selectedProductId,setSelectedProductId]=useState<string|null>(null),[selectedProductStoreId,setSelectedProductStoreId]=useState<string|null>(null),[basketIdsByStore,setBasketIdsByStore]=useState<Record<string,string>>({}),[syncMessage,setSyncMessage]=useState('');
 const [selectedOptionsByStoreId,setSelectedOptionsByStoreId]=useState<Record<string,Record<string,string[]>>>({});
 const [selectedProductOptionsByGroup,setSelectedProductOptionsByGroup]=useState<Record<string,string[]>>({});
 const [activePage,setActivePage]=useState<ShopperPage>('marketplace');
+const [activeDepartment,setActiveDepartment]=useState('grocery');
+const [showSplash,setShowSplash]=useState(()=>{
+  if(window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver')return false;
+  try{return window.sessionStorage.getItem('solo-basket:splash-seen:v1')!=='1'}catch{return true}
+});
+const finishSplash=useCallback(()=>{
+  try{window.sessionStorage.setItem('solo-basket:splash-seen:v1','1')}catch{}
+  setShowSplash(false);
+},[]);
 const [analyticsSessionId]=useState(()=>{try{const key='solo-basket:analytics-session:v1';const existing=window.sessionStorage.getItem(key);if(existing&&/^[0-9a-f-]{36}$/i.test(existing))return existing;const created=crypto.randomUUID();window.sessionStorage.setItem(key,created);return created;}catch{return crypto.randomUUID();}});
 const [isMerchantRoute,setIsMerchantRoute]=useState(()=>window.location.pathname.startsWith('/merchant')||window.location.pathname==='/driver');
 const [mealPlans,setMealPlans]=useState<MealPlanRecord[]>(()=>readGuestMealPlans());
@@ -36,8 +46,16 @@ const [basketReady,setBasketReady]=useState(false),[snapshotOwnerId,setSnapshotO
 const account=useShopperAccount();
 const liveCatalogue=useShopperCatalogue();
 const productsByStore=liveCatalogue.catalogue?.productsByStore??EMPTY_PRODUCTS_BY_STORE;
-const catalogueProducts=liveCatalogue.catalogue?.stores.length?(productsByStore[liveCatalogue.selectedStoreId??'']??[]):sampleProducts;
-const storeProductsById:Record<string,typeof sampleProducts>=liveCatalogue.catalogue?.stores.length?productsByStore:{'__sample__':sampleProducts};
+const allCatalogueProducts=useMemo(()=>[...sampleProducts,...Object.values(productsByStore).flat()], [productsByStore]);
+// Demonstration products are only available before a shopper enters a real merchant.
+// Once a merchant is selected, never substitute another store's sample catalogue.
+const hasSelectedMerchant=Boolean(liveCatalogue.selectedStoreId);
+const catalogueProducts=hasSelectedMerchant
+  ? (productsByStore[liveCatalogue.selectedStoreId!]??[])
+  : sampleProducts;
+const storeProductsById:Record<string,typeof sampleProducts>=hasSelectedMerchant
+  ? productsByStore
+  : {'__sample__':sampleProducts};
 const currentBasketKey=liveCatalogue.selectedStoreId??'__sample__';
 const basket=basketByStoreId[currentBasketKey]??{};
 const setBasket=(update:Record<string,number>|((previous:Record<string,number>)=>Record<string,number>))=>{
@@ -110,9 +128,10 @@ useEffect(()=>{if(!signedIn){try{window.localStorage.setItem(GUEST_MEAL_PLANS_KE
 
 const basketDialogRef=useDialogAccessibility<HTMLElement>(showBasket);
 const planDialogRef=useDialogAccessibility<HTMLElement>(showPlanPreview);
-const selectedProduct=catalogueProducts.find(product=>product.id===selectedProductId)??null;
+const productStoreKey=selectedProductStoreId??currentBasketKey;
+const selectedProduct=storeProductsById[productStoreKey]?.find(product=>product.id===selectedProductId)??null;
 const productDialogRef=useDialogAccessibility<HTMLElement>(Boolean(selectedProduct));
-useEffect(()=>{if(!showBasket&&!showAccount&&!showHousehold&&!showPlanPreview&&!selectedProductId)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==='Escape'){setShowBasket(false);setShowAccount(false);setShowHousehold(false);setShowPlanPreview(false);setSelectedProductId(null);setShowAccountMenu(false);}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[showBasket,showAccount,showHousehold,showPlanPreview,selectedProductId]);
+useEffect(()=>{if(!showBasket&&!showAccount&&!showHousehold&&!showPlanPreview&&!selectedProductId)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==='Escape'){setShowBasket(false);setShowAccount(false);setShowHousehold(false);setShowPlanPreview(false);setSelectedProductId(null);setSelectedProductStoreId(null);setShowAccountMenu(false);}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[showBasket,showAccount,showHousehold,showPlanPreview,selectedProductId]);
 const savedStorageKey=signedIn&&account.session?.user?`solo-basket:saved-products:v1:${account.session.user.id}`:'solo-basket:saved-products:v1:guest';
 useEffect(()=>{try{const raw=window.localStorage.getItem(savedStorageKey);const parsed:unknown=raw?JSON.parse(raw):[];const local=Array.isArray(parsed)?parsed.flatMap((id):string[]=>typeof id==='number'&&Number.isSafeInteger(id)&&id>0?['demo:'+id]:typeof id==='string'&&/^(demo:[1-9][0-9]*|retailer:[0-9a-f-]{36})$/i.test(id)?[id]:[]):[];setSaved(old=>Array.from(new Set([...old,...local])));}catch{}},[savedStorageKey]);
 useEffect(()=>{try{window.localStorage.setItem(savedStorageKey,JSON.stringify(saved));}catch{}},[saved,savedStorageKey]);
@@ -131,7 +150,7 @@ useEffect(()=>{
   setSaved(old=>Array.from(new Set([...old,...guestIds])));
   try{window.localStorage.setItem(`solo-basket:saved-products:v1:${account.session.user.id}`,JSON.stringify(merged))}catch{}
   const retailerIds=Array.from(new Set(guestIds.flatMap(id=>{
-    const product=catalogueProducts.find(item=>item.id===id);
+    const product=allCatalogueProducts.find(item=>item.id===id);
     return product?.retailerProductId?[product.retailerProductId]:[];
   })));
   Promise.all(retailerIds.map(id=>account.saveItem(id))).then(()=>{
@@ -142,9 +161,9 @@ useEffect(()=>{
     if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Some saved products could not be synced yet. They remain on this device.');
   });
   return()=>{cancelled=true};
-},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,catalogueProducts]);
+},[signedIn,account.accountLoading,account.household?.id,account.session?.user.id,allCatalogueProducts]);
 
-useEffect(()=>{if(!signedIn||account.accountLoading||!account.household)return;const retailerIds=saved.flatMap(id=>{const product=catalogueProducts.find(item=>item.id===id);return product?.retailerProductId?[product.retailerProductId]:[];});if(!retailerIds.length)return;let cancelled=false;Promise.all(retailerIds.map(id=>account.saveItem(id))).then(()=>{if(!cancelled)setSyncMessage('Saved products synced to your household.');}).catch(error=>{if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Could not sync saved products.');});return()=>{cancelled=true;};},[saved,signedIn,account.accountLoading,account.household?.id,catalogueProducts]);
+useEffect(()=>{if(!signedIn||account.accountLoading||!account.household)return;const retailerIds=saved.flatMap(id=>{const product=catalogueProducts.find(item=>item.id===id);return product?.retailerProductId?[product.retailerProductId]:[];});if(!retailerIds.length)return;let cancelled=false;Promise.all(retailerIds.map(id=>account.saveItem(id))).then(()=>{if(!cancelled)setSyncMessage('Saved products synced to your household.');}).catch(error=>{if(!cancelled)setSyncMessage(error instanceof Error?error.message:'Could not sync saved products.');});return()=>{cancelled=true;};},[saved,signedIn,account.accountLoading,account.household?.id,allCatalogueProducts]);
 useEffect(()=>{if(signedIn&&!account.accountLoading&&!account.household)setShowHousehold(true);},[signedIn,account.accountLoading,account.household?.id]);
 useEffect(()=>{
   if(account.accountLoading)return;
@@ -320,6 +339,7 @@ const allBasketLines=Object.entries(basketByStoreId).flatMap(([storeId,quantitie
       storeId,
       storeName:store?.name??'Sample catalogue',
       retailerName:store?.retailerName??'Solo Basket sample catalogue',
+      vertical:store?.vertical??'grocery',
       deliveryEnabled:store?.deliveryEnabled??false,
       pickupEnabled:store?.pickupEnabled??false,
       defaultDeliveryFee:store?.defaultDeliveryFee??null,
@@ -366,8 +386,7 @@ const recordShopperEvent=(eventName:'product_view'|'add_to_basket'|'remove_from_
   if(!signedIn||!account.shopperAnalyticsConsent||!product?.retailerProductId||product.priceSource!=='retailer')return;
   void supabase?.functions.invoke('shopper-analytics',{body:{event_name:eventName,session_id:analyticsSessionId,store_id:storeId,retailer_product_id:product.retailerProductId}}).then(({error})=>{if(error)console.warn('Shopper analytics event was not accepted.',error.message)}).catch(()=>{});
 };
-const handleProductOpen=(id:string)=>{
-  const storeId=currentBasketKey;
+const handleProductOpen=(id:string,storeId=currentBasketKey)=>{
   recordShopperEvent('product_view',storeId,id);
   const product=storeProductsById[storeId]?.find(item=>item.id===id);
   const savedOptionIds=selectedOptionsByStoreId[storeId]?.[id]??[];
@@ -376,6 +395,7 @@ const handleProductOpen=(id:string)=>{
     group.options.filter(option=>savedOptionIds.includes(option.id)).map(option=>option.id),
   ]));
   setSelectedProductOptionsByGroup(selections);
+  setSelectedProductStoreId(storeId);
   setSelectedProductId(id);
 };
 const toggleProductOption=(group:ProductOptionGroup,optionId:string)=>{
@@ -492,7 +512,7 @@ const handleStartPayment=async(input:{
   if(!paymentUrl.startsWith('https://'))throw new Error('The payment service did not return a secure hosted payment URL.');
   return {paymentUrl};
 };
-const toggleSaved=(id:string)=>{const removing=saved.includes(id);setSaved(old=>removing?old.filter(x=>x!==id):[...old,id]);const product=catalogueProducts.find(item=>item.id===id);if(signedIn&&account.household&&product?.retailerProductId){(removing?account.removeSavedItem(product.retailerProductId):account.saveItem(product.retailerProductId)).then(()=>setSyncMessage(removing?'Removed from your saved products.':'Saved to your household account.')).catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not sync this saved product.'));}};
+const toggleSaved=(id:string,storeId?:string)=>{const removing=saved.includes(id);setSaved(old=>removing?old.filter(x=>x!==id):[...old,id]);const product=(storeId?storeProductsById[storeId]:undefined)?.find(item=>item.id===id)??allCatalogueProducts.find(item=>item.id===id);if(signedIn&&account.household&&product?.retailerProductId){(removing?account.removeSavedItem(product.retailerProductId):account.saveItem(product.retailerProductId)).then(()=>setSyncMessage(removing?'Removed from your saved products.':'Saved to your household account.')).catch(error=>setSyncMessage(error instanceof Error?error.message:'Could not sync this saved product.'));}};
 const budgetTarget=Number(account.householdPreferences?.budget_target??0);
 const budgetRemaining=budgetTarget-subtotal;
 const budgetProgress=budgetTarget>0?Math.min(100,(subtotal/budgetTarget)*100):0;
@@ -540,43 +560,37 @@ const categoryOptions=['All items',...Array.from(new Set(catalogueProducts.map(p
 
 if(isMerchantRoute)return <MerchantPortal onExit={()=>{window.history.pushState({},'','/');setIsMerchantRoute(false);}}/>;
 return <div className="app-shell">
+{showSplash&&<ShopperSplash isReady={!liveCatalogue.loading&&!account.accountLoading} onFinish={finishSplash}/>}
 <div className="sr-only" aria-live="polite" aria-atomic="true">Basket contains {count} items with a subtotal of {money(subtotal)}.</div>
-<aside className="sidebar">
-  <a className="brand" href="#" onClick={event=>{event.preventDefault();setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('marketplace');}}>
-    <span className="brand-mark"><ShoppingBasket size={25}/></span>
-    <span className="brand-copy"><b>Solo Basket</b><small>Shop Smart. Live Better.</small></span>
-  </a>
-  <nav className="approved-sidebar-nav" aria-label="Main navigation">
-    <button className={activePage==='marketplace'?'nav-link active':'nav-link'} onClick={()=>goToPage('marketplace')}><Store size={19}/>Marketplace</button>
-    <button className={activePage==='home'?'nav-link active':'nav-link'} onClick={()=>{setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('home')}}><ShoppingBasket size={19}/>Groceries</button>
-    <button className={activePage==='shop'?'nav-link active':'nav-link'} onClick={()=>{setSavedOnly(false);setShowAllProducts(true);goToPage('shop')}}><ShoppingBasket size={19}/>Shop</button>
-    <button className={activePage==='plan'?'nav-link active':'nav-link'} onClick={()=>goToPage('plan')}><CalendarDays size={19}/>Meal Planner</button>
-    <button className={activePage==='basket'?'nav-link active':'nav-link'} onClick={()=>goToPage('basket')}><ShoppingBasket size={19}/>My Basket <i>{count}</i></button>
-    <button className={activePage==='saved'?'nav-link active':'nav-link'} onClick={()=>goToPage('saved')} aria-pressed={activePage==='saved'}><Heart size={19}/>Favourites <i>{saved.length}</i></button>
-    <button className={activePage==='insights'?'nav-link active':'nav-link'} onClick={()=>goToPage('insights')}><Leaf size={19}/>Insights</button>
-    <button className={activePage==='orders'?'nav-link active':'nav-link'} onClick={()=>goToPage('orders')}><ClipboardList size={19}/>My Orders</button>
-    <button className={activePage==='account'?'nav-link active':'nav-link'} onClick={()=>goToPage('account')}><UserRound size={19}/>My Account</button>
-    <button className={activePage==='settings'?'nav-link active':'nav-link'} onClick={()=>goToPage('settings')}><Settings size={19}/>Settings</button>
-  </nav>
-  <div className="sidebar-promo">
-    <img src="/approved-assets/sidebar-promo.webp" alt="Shopper choosing fresh groceries" loading="lazy"/>
-    <div className="sidebar-promo-copy"><b>Better Choices.<br/>Healthier Family.</b><button onClick={()=>goToPage('plan')}>Learn More <ArrowRight size={13}/></button></div>
-  </div>
-  <div className="sidebar-help"><Headphones size={20}/><span><b>Need Help?</b><button onClick={()=>setSyncMessage('Support contact details will be added before the public launch.')}>Contact Support</button></span></div>
-</aside>
 <main className="main-content">
-  <header className="topbar">
-    <label className="top-search"><Search size={19}/><input id="product-search" value={query} onChange={event=>{setQuery(event.target.value);setShowAllProducts(true);setSavedOnly(false);setActivePage('shop');}} placeholder="Search for products... (e.g. fresh milk, tomatoes)"/><Search size={19} className="top-search-end"/></label>
-    <div className="topbar-right">
-      <div className="location-chip"><MapPin size={18}/><span>Dar es Salaam</span><ChevronDown size={15}/></div>
-      {liveCatalogue.catalogue && liveCatalogue.catalogue.stores.length>0?<select className="header-store-select" aria-label="Choose shopping store" value={liveCatalogue.selectedStoreId??''} onChange={event=>void handleSelectStore(event.target.value)}>{liveCatalogue.catalogue.stores.map(store=><option key={store.id} value={store.id}>{store.retailerName} · {store.name}</option>)}</select>:null}
-      <button className="notification-button" aria-label="Shopping insights" onClick={()=>goToPage('insights')}><Bell size={20}/><span/></button>
-      {signedIn?<div className="account-menu-wrap"><button className="account-top-button" aria-expanded={showAccountMenu} onClick={()=>setShowAccountMenu(value=>!value)}><span className="account-avatar">{account.session?.user.email?.slice(0,2).toUpperCase()||'SB'}</span><span className="account-name">{account.household?.display_name||'My Account'}</span><ChevronDown size={14}/></button>{showAccountMenu&&<div className="account-menu"><span className="account-menu-email">{account.session?.user.email}</span><button onClick={openHousehold}><House size={15}/> Household settings</button><button className="signout-action" onClick={handleSignOut}><LogOut size={15}/> Sign out</button></div>}</div>:<button className="account-top-button" onClick={()=>setShowAccount(true)}><span className="account-avatar">SB</span><span className="account-name">Sign in</span><ChevronDown size={14}/></button>}
+  <header className="topbar sb-global-header">
+    <div className="sb-global-header-main">
+      <a className="sb-global-brand" href="#" onClick={event=>{event.preventDefault();setSavedOnly(false);setCategory('All items');setQuery('');setShowAllProducts(false);goToPage('marketplace');}}>
+        <span className="sb-global-brand-mark"><ShoppingBasket size={22}/></span>
+        <span><b>solo basket</b><small>One marketplace. More ways to shop.</small></span>
+      </a>
+      {activePage==='shop' ? <label className="top-search sb-global-search"><Search size={18}/><input id="product-search" value={query} onChange={event=>{setQuery(event.target.value);setShowAllProducts(true);setSavedOnly(false);}} placeholder="Search products in this store…"/><Search size={18} className="top-search-end"/></label> : activePage==='marketplace' ? <div className="sb-global-discovery-note">Discover independent businesses across every department.</div> : <div className="sb-global-page-context">{activePage==='orders'?'Your orders and delivery updates':activePage==='basket'?'Review items from your selected businesses':activePage==='saved'?'Your saved collections':activePage==='account'?'Your Solo Basket account':'Your account preferences'}</div>}
+      <div className="topbar-right sb-global-actions">
+        <div className="location-chip"><MapPin size={17}/><span>Dar es Salaam</span><ChevronDown size={14}/></div>
+
+        <button className="sb-global-basket" onClick={()=>goToPage('basket')}><ShoppingBasket size={17}/><span>Basket</span><i>{count}</i></button>
+        <button className="merchant-entry-link sb-global-seller" onClick={openMerchantPortal}>Sell on Solo Basket <ArrowRight size={14}/></button>
+        {signedIn?<div className="account-menu-wrap"><button className="account-top-button" aria-expanded={showAccountMenu} onClick={()=>setShowAccountMenu(value=>!value)}><span className="account-avatar">{account.session?.user.email?.slice(0,2).toUpperCase()||'SB'}</span><span className="account-name">{account.household?.display_name||'My Account'}</span><ChevronDown size={14}/></button>{showAccountMenu&&<div className="account-menu"><span className="account-menu-email">{account.session?.user.email}</span><button onClick={openHousehold}><House size={15}/> Household settings</button><button className="signout-action" onClick={handleSignOut}><LogOut size={15}/> Sign out</button></div>}</div>:<button className="account-top-button" onClick={()=>setShowAccount(true)}><span className="account-avatar">SB</span><span className="account-name">Sign in</span><ChevronDown size={14}/></button>}
+      </div>
     </div>
+    <nav className="sb-global-nav" aria-label="Solo Basket navigation">
+      <button className={activePage==='marketplace'?'active':''} onClick={()=>goToPage('marketplace')}><Store size={16}/> Discover</button>
+      <button className={activePage==='saved'?'active':''} onClick={()=>goToPage('saved')}><Heart size={16}/> Saved items</button>
+      <button className={activePage==='orders'?'active':''} onClick={()=>goToPage('orders')}><ClipboardList size={16}/> My orders</button>
+      <button className={activePage==='account'?'active':''} onClick={()=>goToPage('account')}><UserRound size={16}/> My account</button>
+      <button className={activePage==='settings'?'active':''} onClick={()=>goToPage('settings')}><Settings size={16}/> Settings</button>
+      <span className="sb-global-nav-spacer"/>
+      <span className="sb-global-nav-caption">Independent stores · One connected experience</span>
+    </nav>
   </header>
   <div className="page-wrap">
     {liveCatalogue.loading?<div className="sync-notice" role="status">Checking retailer catalogue…</div>:null}
-    {liveCatalogue.error?<div className="sync-notice" role="status">Retailer catalogue unavailable. Showing sample products. {liveCatalogue.error}</div>:null}
+    {liveCatalogue.error?<div className="sync-notice" role="status">{hasSelectedMerchant?'This merchant catalogue could not be loaded. Live products are hidden until the connection is restored.':'The retailer catalogue could not be loaded. The marketplace is showing clearly labelled demonstration products.'} {liveCatalogue.error}</div>:null}
     {liveCatalogue.catalogue?.message?<div className="sync-notice" role="status">{liveCatalogue.catalogue.message}</div>:null}
     {syncMessage?<div className="sync-notice" role="status">{syncMessage}<button onClick={()=>setSyncMessage('')} aria-label="Dismiss notice"><X size={14}/></button></div>:null}
     {count>0&&(liveCatalogue.catalogue?.stores.length??0)>1?<p className="catalogue-note">Each store keeps its own basket. Your selected stores can be reviewed together before checkout.</p>:null}
@@ -631,6 +645,11 @@ return <div className="app-shell">
     </>:<ShopperPages
       page={activePage}
       products={catalogueProducts}
+      allProducts={allCatalogueProducts}
+      basketByStore={basketByStoreId}
+      selectedStoreId={liveCatalogue.selectedStoreId}
+      selectedStoreName={liveCatalogue.catalogue?.stores.find(store=>store.id===liveCatalogue.selectedStoreId)?.name??''}
+      selectedDepartment={activeDepartment}
       filteredProducts={filtered}
       categories={categoryOptions}
       category={category}
@@ -648,7 +667,7 @@ return <div className="app-shell">
       email={account.session?.user.email??''}
       shopperAnalyticsConsent={account.shopperAnalyticsConsent}
       onChangePage={goToPage}
-      onSelectStore={storeId=>{void handleSelectStore(storeId);goToPage('shop');}}
+      onSelectStore={(storeId,vertical)=>{setActiveDepartment(vertical??'general');setCategory('All items');setQuery('');setSavedOnly(false);setShowAllProducts(true);void handleSelectStore(storeId);goToPage('shop');}}
       onSell={openMerchantPortal}
       onQuantity={qty}
       basketLines={allBasketLines}
@@ -668,16 +687,16 @@ return <div className="app-shell">
   </div>
 </main>
 <aside className="approved-device-preview" aria-hidden="true"><img src="/approved-assets/phone-preview.webp" alt=""/></aside>
-{selectedProduct&&<div className="product-detail-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setSelectedProductId(null)}}><section ref={productDialogRef} className="product-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="product-detail-title"><button className="account-close" onClick={()=>setSelectedProductId(null)} aria-label="Close product details"><X size={18}/></button><div className="product-detail-image"><img src={selectedProduct.image} alt={selectedProduct.name} onError={event=>{event.currentTarget.onerror=null;event.currentTarget.src='/products/fallback.svg'}}/></div><div className="product-detail-copy"><span className="eyebrow">{selectedProduct.category} · {selectedProduct.listingType==='prepared_meal'?'Restaurant menu item':selectedProduct.priceSource==='retailer'?'Retailer listing':'Sample listing'}</span><h2 id="product-detail-title">{selectedProduct.name}</h2><p>{selectedProduct.detail}</p><div className="product-detail-price"><b>{money(selectedProduct.price+selectedProductOptionDelta)}</b><span>per {selectedProduct.unit}{selectedProduct.unitPriceLabel ? ' · ' + selectedProduct.unitPriceLabel : ''}{selectedProductOptionDelta!==0?' · includes selected options':''}</span></div><p className="product-detail-note">{selectedProduct.priceSource==='retailer'?'Price and product details supplied by the connected business. Selected option prices are checked again when the basket is saved and at checkout.':'Demonstration product and price. This is not a live retailer listing.'}</p>
+{selectedProduct&&<div className="product-detail-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setSelectedProductId(null);setSelectedProductStoreId(null)}}><section ref={productDialogRef} className="product-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="product-detail-title"><button className="account-close" onClick={()=>{setSelectedProductId(null);setSelectedProductStoreId(null)}} aria-label="Close product details"><X size={18}/></button><div className="product-detail-image"><img src={selectedProduct.image} alt={selectedProduct.name} onError={event=>{event.currentTarget.onerror=null;event.currentTarget.src='/products/fallback.svg'}}/></div><div className="product-detail-copy"><span className="eyebrow">{selectedProduct.category} · {selectedProduct.listingType==='prepared_meal'?'Restaurant menu item':selectedProduct.priceSource==='retailer'?'Retailer listing':'Sample listing'}</span><h2 id="product-detail-title">{selectedProduct.name}</h2><p>{selectedProduct.detail}</p><div className="product-detail-price"><b>{money(selectedProduct.price+selectedProductOptionDelta)}</b><span>per {selectedProduct.unit}{selectedProduct.unitPriceLabel ? ' · ' + selectedProduct.unitPriceLabel : ''}{selectedProductOptionDelta!==0?' · includes selected options':''}</span></div><p className="product-detail-note">{selectedProduct.priceSource==='retailer'?'Price and product details supplied by the connected business. Selected option prices are checked again when the basket is saved and at checkout.':'Demonstration product and price. This is not a live retailer listing.'}</p>
 {(selectedProduct.optionGroups??[]).filter(group=>group.options.some(option=>option.isAvailable||(selectedProductOptionsByGroup[group.id]??[]).includes(option.id))).map(group=><fieldset className="product-option-group" key={group.id}><legend>{group.name}<small>{group.selectionType==='multiple'?'Choose up to '+group.maximumSelected:'Choose one'}{group.isRequired?' · Required':' · Optional'}</small></legend><div className="product-option-list">{group.options.filter(option=>option.isAvailable||(selectedProductOptionsByGroup[group.id]??[]).includes(option.id)).map(option=>{const active=(selectedProductOptionsByGroup[group.id]??[]).includes(option.id);return <button type="button" key={option.id} disabled={!option.isAvailable&&!active} className={active?'product-option-choice selected':'product-option-choice'} aria-pressed={active} onClick={()=>toggleProductOption(group,option.id)}><span className="product-option-choice-mark">{active?<Check size={13}/>:null}</span><span className="product-option-choice-name">{option.name}{!option.isAvailable&&' · No longer available'}</span><b>{option.priceDelta>0?'+'+money(option.priceDelta):option.priceDelta<0?'−'+money(Math.abs(option.priceDelta)):'Included'}</b></button>})}</div>{(selectedProductOptionsByGroup[group.id]??[]).length<Math.max(group.minimumSelected,group.isRequired?1:0)&&<small className="product-option-required">Choose at least {Math.max(group.minimumSelected,group.isRequired?1:0)} option(s).</small>}</fieldset>)}
 {selectedProductOptions.length>0&&<div className="product-option-selected-summary"><b>Your selections</b><span>{selectedProductOptions.map(option=>option.groupName+': '+option.name).join(' · ')}</span></div>}
-<button className="product-detail-add" disabled={!selectedProductOptionsValid||selectedProduct.availability==='out_of_stock'} onClick={()=>{const isAlreadyInBasket=Boolean(basketByStoreId[currentBasketKey]?.[selectedProduct.id]);setSelectedOptionsByStoreId(previous=>({...previous,[currentBasketKey]:{...(previous[currentBasketKey]??{}),[selectedProduct.id]:selectedProductOptionIds}}));if(!isAlreadyInBasket)qty(selectedProduct.id,1);setSelectedProductId(null)}}>{basketByStoreId[currentBasketKey]?.[selectedProduct.id]?'Update options':'Add to basket'} · {money(selectedProduct.price+selectedProductOptionDelta)}</button></div></section></div>}{showBasket&&<div className="backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowBasket(false)}}><aside ref={basketDialogRef} className="drawer" role="dialog" aria-modal="true" aria-labelledby="basket-title"><div className="drawer-head"><div><p className="eyebrow">YOUR SHOPPING LIST</p><h2 id="basket-title">My basket <small>{count} items</small></h2></div><button className="icon-btn" onClick={()=>setShowBasket(false)} aria-label="Close"><X/></button></div>{budgetTarget>0?<section className={`basket-budget ${budgetState}`} aria-label="Basket budget"><div className="basket-budget-top"><span>Basket vs household budget</span><b>{money(subtotal)} <small>of {money(budgetTarget)}</small></b></div><div className="budget-track"><span style={{width:`${budgetProgress}%`}}/></div><div className="basket-budget-bottom"><b>{budgetState==='over'?money(Math.abs(budgetRemaining))+' over budget':budgetState==='close'?'Approaching your budget':money(Math.max(0,budgetRemaining))+' remaining'}</b><span>{budgetState==='over'?'Over budget':budgetState==='close'?'Close to budget':'Within budget'}</span></div>{budgetState==='over'?<div className="budget-adjustment"><b>Bring this basket back within budget</b><p>Try removing one unit of a higher-priced item. Your basket updates immediately, and you can add it back at any time.</p>{[...basketItems].sort((a,b)=>b.price-a.price).slice(0,3).map(item=><button key={item.id} onClick={()=>qty(item.id,-1)}><span>Remove one {item.name}</span><b>− {money(item.price)}</b></button>)}</div>:null}</section>:<button className="set-budget-prompt" onClick={openHousehold}><span><b>Set a household budget</b><small>Track this basket against your grocery target</small></span><ArrowRight size={16}/></button>}<div className="basket-lines">{basketItems.length?basketItems.map(p=><div className="basket-line" key={p.id}><img src={p.image} alt=""/><div className="line-info"><b>{p.name}</b><small>{money(p.price)} / {p.unit}</small><div className="quantity"><button onClick={()=>qty(p.id,-1)}><Minus size={12}/></button><b>{basket[p.id]}</b><button onClick={()=>qty(p.id,1)}><Plus size={12}/></button></div></div><div className="line-end"><b>{money(p.price*basket[p.id])}</b><button aria-label="Remove item" onClick={()=>setBasket(old=>{const n={...old};delete n[p.id];return n})}><Trash2 size={14}/></button></div></div>):<div className="empty-basket"><ShoppingBasket size={30}/><b>Your basket is waiting</b><p>Add a few essentials to get started.</p></div>}</div><div className="drawer-foot"><div><span>Subtotal</span><b>{money(subtotal)}</b></div><p>{basketItems.some(item=>item.priceSource==='sample')?'Contains demonstration prices.':'Retailer prices shown are the latest available published records. Confirm final prices with the retailer.'} Delivery is not included.</p><div className="handoff-note"><b>Retailer checkout is not connected yet.</b><span>This is a planning basket, not a placed order. Your sample prices are for demonstration only.</span></div><button disabled title="Checkout will be enabled after a retailer integration is available">Retailer checkout unavailable</button><button className="continue" onClick={()=>setShowBasket(false)}>Continue shopping</button></div></aside></div>}
-<nav className="mobile-nav" aria-label="Shopper navigation">
-<button className={activePage==='marketplace'?'active':''} onClick={()=>goToPage('marketplace')}><Store size={19}/><span>Market</span></button>
-<button className={activePage==='shop'?'active':''} onClick={()=>goToPage('shop')}><ShoppingBasket size={19}/><span>Shop</span></button>
+<button className="product-detail-add" disabled={!selectedProductOptionsValid||selectedProduct.availability==='out_of_stock'} onClick={()=>{const isAlreadyInBasket=Boolean(basketByStoreId[productStoreKey]?.[selectedProduct.id]);setSelectedOptionsByStoreId(previous=>({...previous,[productStoreKey]:{...(previous[productStoreKey]??{}),[selectedProduct.id]:selectedProductOptionIds}}));if(!isAlreadyInBasket)quantityAtStore(productStoreKey,selectedProduct.id,1);setSelectedProductId(null);setSelectedProductStoreId(null)}}>{basketByStoreId[productStoreKey]?.[selectedProduct.id]?'Update options':'Add to basket'} · {money(selectedProduct.price+selectedProductOptionDelta)}</button></div></section></div>}{showBasket&&<div className="backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowBasket(false)}}><aside ref={basketDialogRef} className="drawer" role="dialog" aria-modal="true" aria-labelledby="basket-title"><div className="drawer-head"><div><p className="eyebrow">YOUR SHOPPING LIST</p><h2 id="basket-title">My basket <small>{count} items</small></h2></div><button className="icon-btn" onClick={()=>setShowBasket(false)} aria-label="Close"><X/></button></div>{budgetTarget>0?<section className={`basket-budget ${budgetState}`} aria-label="Basket budget"><div className="basket-budget-top"><span>Basket vs household budget</span><b>{money(subtotal)} <small>of {money(budgetTarget)}</small></b></div><div className="budget-track"><span style={{width:`${budgetProgress}%`}}/></div><div className="basket-budget-bottom"><b>{budgetState==='over'?money(Math.abs(budgetRemaining))+' over budget':budgetState==='close'?'Approaching your budget':money(Math.max(0,budgetRemaining))+' remaining'}</b><span>{budgetState==='over'?'Over budget':budgetState==='close'?'Close to budget':'Within budget'}</span></div>{budgetState==='over'?<div className="budget-adjustment"><b>Bring this basket back within budget</b><p>Try removing one unit of a higher-priced item. Your basket updates immediately, and you can add it back at any time.</p>{[...basketItems].sort((a,b)=>b.price-a.price).slice(0,3).map(item=><button key={item.id} onClick={()=>qty(item.id,-1)}><span>Remove one {item.name}</span><b>− {money(item.price)}</b></button>)}</div>:null}</section>:<button className="set-budget-prompt" onClick={openHousehold}><span><b>Set a household budget</b><small>Track this basket against your grocery target</small></span><ArrowRight size={16}/></button>}<div className="basket-lines">{basketItems.length?basketItems.map(p=><div className="basket-line" key={p.id}><img src={p.image} alt=""/><div className="line-info"><b>{p.name}</b><small>{money(p.price)} / {p.unit}</small><div className="quantity"><button onClick={()=>qty(p.id,-1)}><Minus size={12}/></button><b>{basket[p.id]}</b><button onClick={()=>qty(p.id,1)}><Plus size={12}/></button></div></div><div className="line-end"><b>{money(p.price*basket[p.id])}</b><button aria-label="Remove item" onClick={()=>setBasket(old=>{const n={...old};delete n[p.id];return n})}><Trash2 size={14}/></button></div></div>):<div className="empty-basket"><ShoppingBasket size={30}/><b>Your basket is waiting</b><p>Add a few essentials to get started.</p></div>}</div><div className="drawer-foot"><div><span>Subtotal</span><b>{money(subtotal)}</b></div><p>{basketItems.some(item=>item.priceSource==='sample')?'Contains demonstration prices.':'Retailer prices shown are the latest available published records. Confirm final prices with the retailer.'} Delivery is not included.</p><div className="handoff-note"><b>Retailer checkout is not connected yet.</b><span>This is a planning basket, not a placed order. Your sample prices are for demonstration only.</span></div><button disabled title="Checkout will be enabled after a retailer integration is available">Retailer checkout unavailable</button><button className="continue" onClick={()=>setShowBasket(false)}>Continue shopping</button></div></aside></div>}
+<nav className="mobile-nav sb-mobile-nav" aria-label="Shopper navigation">
+<button className={activePage==='marketplace'?'active':''} onClick={()=>goToPage('marketplace')}><Store size={19}/><span>Discover</span></button>
 <button className={activePage==='basket'?'active':''} onClick={()=>goToPage('basket')}><ShoppingBasket size={19}/><span>Basket{count>0?' · '+count:''}</span></button>
-<button className={activePage==='plan'?'active':''} onClick={()=>goToPage('plan')}><CalendarDays size={19}/><span>Plan</span></button>
-<button className={activePage==='account'||activePage==='settings'||activePage==='orders'?'active':''} onClick={()=>goToPage('account')}><UserRound size={19}/><span>Me</span></button>
+<button className={activePage==='orders'?'active':''} onClick={()=>goToPage('orders')}><ClipboardList size={19}/><span>Orders</span></button>
+<button className={activePage==='saved'?'active':''} onClick={()=>goToPage('saved')}><Heart size={19}/><span>Saved</span></button>
+<button className={activePage==='account'||activePage==='settings'?'active':''} onClick={()=>goToPage('account')}><UserRound size={19}/><span>Account</span></button>
 </nav>
 {showPlanPreview&&<div className="account-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setShowPlanPreview(false)}}><section ref={planDialogRef} className="plan-preview" role="dialog" aria-modal="true" aria-labelledby="plan-preview-title"><button className="account-close" onClick={()=>setShowPlanPreview(false)} aria-label="Close planning preview"><X size={18}/></button><span className="account-icon"><CalendarDays size={20}/></span><p className="eyebrow">SOLO BASKET PLANNING</p><h2 id="plan-preview-title">A better week starts with a plan.</h2><p>Plan meals around your household, combine ingredients across recipes, understand pack sizes and turn the finished plan into one organised shopping basket.</p><div className="plan-preview-steps"><div><b>01</b><span>Choose meals for the week</span></div><div><b>02</b><span>Build one consolidated ingredient list</span></div><div><b>03</b><span>Match products and review your budget</span></div></div><div className="plan-preview-footer"><span>Meal-to-basket planning is in development.</span><button onClick={()=>{setShowPlanPreview(false);goToPage('shop');}}>Browse groceries <ArrowRight size={15}/></button></div></section></div>}
 {showAccount&&<AccountDialog onClose={()=>setShowAccount(false)} onSignIn={account.signIn} onSignUp={account.signUp}/>}

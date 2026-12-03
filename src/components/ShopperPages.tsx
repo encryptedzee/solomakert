@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Bookmark, CalendarDays, Check, CircleUserRound, Clock3,
   Minus, Plus, Search, Settings, ShoppingBasket, Trash2,
-  Wallet, Heart, ChevronRight, LogOut, ChefHat, Truck, MapPin, CreditCard, ShieldCheck,
+  Wallet, Heart, ChevronRight, LogOut, ChefHat, Truck, MapPin, CreditCard, ShieldCheck, Store,
 } from 'lucide-react'
 import type { Product } from '../data/catalogue'
 import { supabase } from '../lib/supabase'
@@ -97,6 +97,7 @@ type BasketLine = {
   storeId: string
   storeName: string
   retailerName: string
+  vertical: string
   deliveryEnabled: boolean
   pickupEnabled: boolean
   defaultDeliveryFee: number | null
@@ -110,6 +111,11 @@ type BasketLine = {
 
 type Props = {
   page: ShopperPage
+  selectedStoreName?: string
+  selectedStoreId?: string | null
+  selectedDepartment?: string
+  allProducts?: Product[]
+  basketByStore?: Record<string,Record<string,number>>
   products: Product[]
   filteredProducts: Product[]
   categories: string[]
@@ -129,12 +135,12 @@ type Props = {
   email: string
   shopperAnalyticsConsent: boolean
   onChangePage: (page: ShopperPage) => void
-  onSelectStore: (storeId: string) => void
+  onSelectStore: (storeId: string, vertical?: string) => void
   onSell: () => void
   onQuantity: (id: string, delta: number) => void
   onQuantityAtStore: (storeId: string, id: string, delta: number) => void
-  onToggleSaved: (id: string) => void
-  onProduct: (id: string) => void
+  onToggleSaved: (id: string, storeId?: string) => void
+  onProduct: (id: string, storeId?: string) => void
   onEditHousehold: () => void
   onSignIn: () => void
   onSignOut: () => void
@@ -174,15 +180,47 @@ function stockLabel(product: Product): string {
   return 'Stock status unknown'
 }
 
-function ProductGrid({ products, basket, saved, onQuantity, onToggleSaved, onProduct }: Pick<Props, 'products'|'basket'|'saved'|'onQuantity'|'onToggleSaved'|'onProduct'>) {
-  if (!products.length) return <div className="workspace-empty"><Search size={28}/><b>No products here yet</b><span>Try another category or check back when a retailer publishes more products.</span></div>
-  return <div className="workspace-product-grid">
-    {products.map(product => <article className="workspace-product-card" key={product.id}>
-      <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
-      <div className="workspace-product-copy"><button className="workspace-product-name" onClick={() => onProduct(product.id)}>{product.name}</button><p>{product.detail}</p>{product.listingType==='prepared_meal'&&<span className="workspace-menu-item-label">Restaurant menu item</span>}{(product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable))&&<span className="workspace-customise-label">Customise options</span>}<span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span><span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span><div className="workspace-product-bottom"><b>{money(product.price)}</b>{basket[product.id] ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => onQuantity(product.id, -1)}><Minus size={13}/></button><b>{basket[product.id]}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && basket[product.id] >= product.quantityAvailable)} onClick={() => onQuantity(product.id, 1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? onProduct(product.id) : onQuantity(product.id, 1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? 'Choose options' : 'Add'} <Plus size={13}/></button>}</div></div>
-    </article>)}
+function ProductGrid({ products, basket, saved, onQuantity, onQuantityAtStore, basketByStore, currentStoreId, onToggleSaved, onProduct, department }: Pick<Props, 'products'|'basket'|'saved'|'onQuantity'|'onQuantityAtStore'|'onToggleSaved'|'onProduct'> & { basketByStore?: Record<string,Record<string,number>>; currentStoreId?: string | null; department: string }) {
+  if (!products.length) return <div className="workspace-empty sb-department-empty"><Search size={28}/><b>No published products yet</b><span>This business has not published a priced catalogue for this store. Check back later or return to the marketplace to explore another business.</span></div>
+  const variant = ['supermarket','grocery'].includes(department) ? 'grocery' : department
+  return <div className={'workspace-product-grid sb-product-grid-' + variant}>
+    {products.map(product => {
+      const storeId = product.storeId ?? currentStoreId ?? '__sample__'
+      const storeBasket = basketByStore?.[storeId] ?? (storeId === currentStoreId || storeId === '__sample__' ? basket : {})
+      const quantity = storeBasket[product.id] ?? 0
+      const changeQuantity = (delta: number) => product.storeId
+        ? onQuantityAtStore(storeId, product.id, delta)
+        : onQuantity(product.id, delta)
+      return <article className={'workspace-product-card sb-product-card-' + variant} key={storeId + ':' + product.id}>
+        <div className="workspace-product-image"><img src={product.image} alt={product.name} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/products/fallback.svg' }}/><button aria-label={saved.includes(product.id) ? `Remove ${product.name} from saved items` : `Save ${product.name}`} aria-pressed={saved.includes(product.id)} onClick={() => onToggleSaved(product.id, storeId)} className={saved.includes(product.id) ? 'workspace-heart active' : 'workspace-heart'}><Heart size={17} fill={saved.includes(product.id) ? 'currentColor' : 'none'}/></button>{product.badge && <span className="workspace-product-badge">{product.badge}</span>}</div>
+        <div className="workspace-product-copy">
+          {variant === 'restaurant' && <span className="sb-card-context">FROM THE MENU</span>}
+          {variant === 'fashion' && <span className="sb-card-context">THE COLLECTION</span>}
+          {variant === 'electronics' && <span className="sb-card-context">DEVICE & TECH</span>}
+          {variant === 'beauty' && <span className="sb-card-context">BEAUTY & CARE</span>}
+          <button className="workspace-product-name" onClick={() => onProduct(product.id, storeId)}>{product.name}</button>
+          <p>{product.detail}</p>
+          {product.listingType==='prepared_meal'&&<span className="workspace-menu-item-label">Restaurant menu item</span>}
+          {(product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable))&&<span className="workspace-customise-label">Customise options</span>}
+          <span className="workspace-unit-price">{product.unitPriceLabel || product.unit}</span>
+          <span className={`workspace-stock-status ${product.availability ?? 'unknown'}`}>{stockLabel(product)}</span>
+          <div className="workspace-product-bottom"><b>{money(product.price)}</b>{quantity ? <div className="workspace-stepper"><button aria-label={`Decrease ${product.name}`} onClick={() => changeQuantity(-1)}><Minus size={13}/></button><b>{quantity}</b><button aria-label={`Increase ${product.name}`} disabled={product.availability === 'out_of_stock' || (product.quantityAvailable !== null && product.quantityAvailable !== undefined && quantity >= product.quantityAvailable)} onClick={() => changeQuantity(1)}><Plus size={13}/></button></div> : <button className="workspace-add" disabled={product.availability === 'out_of_stock'} onClick={() => (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? onProduct(product.id, storeId) : changeQuantity(1)}>{product.availability === 'out_of_stock' ? 'Unavailable' : (product.optionGroups??[]).some(group=>group.options.some(option=>option.isAvailable)) ? 'Choose options' : 'Add'} <Plus size={13}/></button>}</div>
+        </div>
+      </article>
+    })}
   </div>
 }
+
+const departmentExperience: Record<string, { label: string; title: string; description: string; eyebrow: string }> = {
+  grocery: { label: 'Supermarkets', title: 'Shop fresh. Stock up well.', description: 'Browse everyday essentials from this connected supermarket. Product prices and availability come from the merchant catalogue.', eyebrow: 'SUPERMARKET EXPERIENCE' },
+  supermarket: { label: 'Supermarkets', title: 'Shop fresh. Stock up well.', description: 'Browse everyday essentials from this connected supermarket. Product prices and availability come from the merchant catalogue.', eyebrow: 'SUPERMARKET EXPERIENCE' },
+  restaurant: { label: 'Restaurants', title: 'Discover the menu.', description: 'Explore prepared meals and menu items from this restaurant. Each business manages its own menu and fulfilment.', eyebrow: 'RESTAURANT EXPERIENCE' },
+  fashion: { label: 'Fashion', title: 'Find your next favourite.', description: 'Explore clothing, footwear and accessories from this connected fashion store.', eyebrow: 'FASHION EXPERIENCE' },
+  electronics: { label: 'Electronics', title: 'Technology, ready to explore.', description: 'Browse devices, accessories and technology products from this connected business.', eyebrow: 'TECHNOLOGY EXPERIENCE' },
+  beauty: { label: 'Beauty & care', title: 'Everyday care and more.', description: 'Explore beauty, skincare and personal care from this connected business.', eyebrow: 'BEAUTY & CARE EXPERIENCE' },
+  home_living: { label: 'Home & living', title: 'Make more of your space.', description: 'Browse homeware, furniture and useful products for everyday living.', eyebrow: 'HOME & LIVING EXPERIENCE' },
+  services: { label: 'Services', title: 'Find the service you need.', description: 'Explore services offered by this connected business.', eyebrow: 'SERVICES EXPERIENCE' },
+};
 
 export default function ShopperPages(props: Props) {
   const { page, products, basket, saved, subtotal, count, budgetTarget, budgetState, household, preferences, plans, signedIn, email } = props
@@ -293,7 +331,7 @@ export default function ShopperPages(props: Props) {
     return () => { cancelled = true }
   }, [page])
 
-  const savedProducts = products.filter(product => saved.includes(product.id))
+  const savedProducts = (props.allProducts ?? products).filter(product => saved.includes(product.id))
   const basketProducts = products.filter(product => (basket[product.id] ?? 0) > 0)
   const remaining = budgetTarget - subtotal
   const progress = budgetTarget > 0 ? Math.min(100, subtotal / budgetTarget * 100) : 0
@@ -308,6 +346,7 @@ export default function ShopperPages(props: Props) {
         storeId: line.storeId,
         storeName: line.storeName,
         retailerName: line.retailerName,
+        vertical: line.vertical,
         deliveryEnabled: line.deliveryEnabled,
         pickupEnabled: line.pickupEnabled,
         defaultDeliveryFee: line.defaultDeliveryFee,
@@ -517,10 +556,36 @@ export default function ShopperPages(props: Props) {
     setPlanMessage(`Added ${packTotals.length} matched grocery product line(s) from ${allMeals.length} meal(s), rounding up to whole packs. Review quantities and unmatched ingredients before checkout.${unmatchedText}`)
     props.onChangePage('basket')
   }  if (page === 'shop') {
-    return <section className="shopper-workspace">
-      <PageHeading eyebrow="THE SHOP" title="Find your everyday essentials" description="Browse the available catalogue, check pack sizes and build your basket." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>}/>
+    const department = departmentExperience[props.selectedDepartment ?? 'grocery'] ?? departmentExperience.grocery
+    const title = props.selectedStoreName ? props.selectedStoreName : department.title
+    const description = props.selectedStoreName
+      ? department.description
+      : 'Choose a connected business from the marketplace to see its catalogue.'
+    return <section className={'shopper-workspace sb-department-workspace sb-department-' + (props.selectedDepartment ?? 'grocery')}>
+      <div className="sb-department-intro">
+        <div className="sb-department-intro-copy">
+          <button className="sb-back-marketplace" onClick={() => props.onChangePage('marketplace')}><ArrowLeft size={14}/> Back to marketplace</button>
+          <span className="workspace-eyebrow">{department.eyebrow}</span>
+          <h1>{title}</h1>
+          <p>{description}</p>
+          <div className="sb-department-meta"><span><ShoppingBasket size={14}/> Shared Solo Basket checkout</span><span><Store size={14}/> Merchant-specific catalogue</span></div>
+        </div>
+        <div className="sb-department-intro-aside">
+          <div className="sb-department-icon"><ShoppingBasket size={24}/></div>
+          <span>ONE CONNECTED EXPERIENCE</span>
+          <b>One basket.<br/>One checkout.</b>
+          <small>Your selected business keeps its own prices, stock and fulfilment settings.</small>
+        </div>
+      </div>
+      <div className="sb-department-toolbar">
+        <div><span className="workspace-eyebrow">{department.eyebrow}</span><h2>{props.selectedDepartment === 'restaurant' ? 'Explore the menu' : props.selectedDepartment === 'fashion' ? 'Explore the collection' : props.selectedDepartment === 'electronics' ? 'Explore technology' : props.selectedDepartment === 'beauty' ? 'Explore beauty & care' : props.selectedDepartment === 'home_living' ? 'Explore home & living' : props.selectedDepartment === 'services' ? 'Explore services' : 'Explore products'}</h2></div>
+        <div className="sb-department-actions">
+          {(props.selectedDepartment === 'grocery' || props.selectedDepartment === 'supermarket') && <button className="workspace-light-button" onClick={() => props.onChangePage('plan')}><CalendarDays size={15}/> Meal planner</button>}
+          <button className="workspace-outline-button" onClick={() => props.onChangePage('basket')}><ShoppingBasket size={16}/> Basket · {count}</button>
+        </div>
+      </div>
       <div className="workspace-filter-row">{props.categories.map(option => <button key={option} onClick={() => props.onCategory(option)} className={props.category===option?'workspace-filter-chip active':'workspace-filter-chip'}>{option}</button>)}</div>
-      <ProductGrid products={props.filteredProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>
+      <ProductGrid products={props.filteredProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onQuantityAtStore={props.onQuantityAtStore} basketByStore={props.basketByStore} currentStoreId={props.selectedStoreId} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department={props.selectedDepartment ?? 'grocery'}/>
     </section>
   }
 
@@ -625,6 +690,7 @@ export default function ShopperPages(props: Props) {
         storeId: line.storeId,
         storeName: line.storeName,
         retailerName: line.retailerName,
+        vertical: line.vertical,
         deliveryEnabled: line.deliveryEnabled,
         pickupEnabled: line.pickupEnabled,
         defaultDeliveryFee: line.defaultDeliveryFee,
@@ -636,14 +702,14 @@ export default function ShopperPages(props: Props) {
       current.subtotal += line.unitPrice * line.quantity
       groups.set(line.storeId,current)
       return groups
-    },new Map<string,{storeId:string;storeName:string;retailerName:string;deliveryEnabled:boolean;pickupEnabled:boolean;defaultDeliveryFee:number|null;minimumOrderAmount:number|null;lines:typeof props.basketLines;subtotal:number}>()).values())
+    },new Map<string,{storeId:string;storeName:string;retailerName:string;vertical:string;deliveryEnabled:boolean;pickupEnabled:boolean;defaultDeliveryFee:number|null;minimumOrderAmount:number|null;lines:typeof props.basketLines;subtotal:number}>()).values())
 
     return <section className="shopper-workspace">
       <PageHeading eyebrow="YOUR MULTI-STORE BASKET" title="One basket. Connected businesses." description="Keep shopping across different merchants. Each store keeps its own items, prices and fulfilment rules, ready for one checkout session." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('marketplace')}><ArrowLeft size={15}/> Find more businesses</button>}/>
       {merchantGroups.length ? <div className="workspace-basket-layout">
         <div className="workspace-basket-list">
           {merchantGroups.map(group=><section className="workspace-basket-merchant" key={group.storeId}>
-            <header><div><span className="workspace-kicker">{group.retailerName}</span><h2>{group.storeName}</h2><small>{group.lines.length} item{group.lines.length===1?'':'s'} from this location</small></div><button className="workspace-light-button" onClick={()=>props.onSelectStore(group.storeId)}>Shop this store <ArrowRight size={14}/></button></header>
+            <header><div><span className="workspace-kicker">{group.retailerName}</span><h2>{group.storeName}</h2><small>{group.lines.length} item{group.lines.length===1?'':'s'} from this location</small></div><button className="workspace-light-button" onClick={()=>props.onSelectStore(group.storeId,group.vertical)}>Shop this store <ArrowRight size={14}/></button></header>
             <div className="workspace-basket-merchant-items">
               {group.lines.map(line=><article className="workspace-basket-item" key={group.storeId+'-'+line.product.id}>
                 <img src={line.product.image} alt={line.product.name} loading="lazy"/>
@@ -675,8 +741,8 @@ export default function ShopperPages(props: Props) {
 
   if (page === 'saved') {
     return <section className="shopper-workspace">
-      <PageHeading eyebrow="YOUR COLLECTION" title="Saved for later" description="Keep the groceries you buy often or want to remember for another shop." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('shop')}><Search size={16}/> Discover products</button>}/>
-      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} saved={saved} onQuantity={props.onQuantity} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct}/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('shop')}>Find products <ArrowRight size={15}/></button></div>}
+      <PageHeading eyebrow="YOUR COLLECTION" title="Saved for later" description="Keep products from every connected business in one place." action={<button className="workspace-outline-button" onClick={() => props.onChangePage('marketplace')}><Search size={16}/> Discover businesses</button>}/>
+      {savedProducts.length?<ProductGrid products={savedProducts} basket={basket} basketByStore={props.basketByStore} currentStoreId={props.selectedStoreId} saved={saved} onQuantity={props.onQuantity} onQuantityAtStore={props.onQuantityAtStore} onToggleSaved={props.onToggleSaved} onProduct={props.onProduct} department="grocery"/>:<div className="workspace-empty saved-empty"><Bookmark size={32}/><b>Your saved list is waiting</b><span>Tap the heart on products you want to keep close. They will appear here.</span><button className="workspace-primary-button" onClick={() => props.onChangePage('marketplace')}>Find businesses <ArrowRight size={15}/></button></div>}
     </section>
   }
 
