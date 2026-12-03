@@ -6,6 +6,7 @@ on:
       - feature/phase-1-shopper-foundation
   pull_request:
     branches:
+      - feature/phase-1-shopper-foundation
       - main
 
 jobs:
