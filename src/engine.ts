@@ -99,3 +99,17 @@ export function parseCatalogue(input:string,name:string):Catalogue{
  return {id:'imported:'+clean,name:clean,source:'imported',products};
 }
 export const csvTemplate='sku,name,category,pack_quantity,pack_unit,price_tzs,availability\nR001,Example rice,rice,1,kg,4000,in_stock\nB001,Example beans,beans,500,g,2500,unknown\n';
+
+export type ShoppingIntent = {goal:Goal;budget?:number;people?:number;days?:number};
+export function parseShoppingIntent(text:string):ShoppingIntent {
+ const s=text.trim().toLowerCase();
+ const goal:Goal=/\b(meals?|cook|cooking|recipe|recipes|pika|mapishi)\b/.test(s)?'meals':/\b(custom|my own|shopping list|orodha)\b/.test(s)?'custom':'essentials';
+ const out:ShoppingIntent={goal};
+ const cash=s.match(/(?:\btzs\b|\btshs?\b|\bshilingi\b)\s*([\d,]+(?:\.\d+)?)\s*(k\b)?/)??s.match(/\b([\d,]+(?:\.\d+)?)\s*(k\b)?\s*(?:tzs|tshs?|shilingi)\b/);
+ if(cash){const n=Number(cash[1].replace(/,/g,''))*(cash[2]?1000:1);if(validBudget(n))out.budget=n}
+ const people=s.match(/\b(\d{1,2})\s*(?:people|persons?|adults?|watu)\b/);
+ const days=s.match(/\b(\d{1,2})\s*(?:days?|siku)\b/)??s.match(/\bsiku\s+(\d{1,2})\b/);
+ if(people&&Number(people[1])>=1&&Number(people[1])<=12)out.people=Number(people[1]);
+ if(days&&Number(days[1])>=1&&Number(days[1])<=30)out.days=Number(days[1]);
+ return out;
+}

@@ -5,7 +5,7 @@ async function open(page){
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
- await expect(page.getByRole('heading',{name:/Good shopping\. Better planned\./})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Make every shop count\./})).toBeVisible();
  return errors;
 }
 async function noOverflow(page){
@@ -84,4 +84,27 @@ test('landing and retailer studio are responsive and catalogue filters are funct
  await noOverflow(page);
  await page.screenshot({path:testInfo.outputPath('02-retailer.png'),fullPage:true});
  expect(errors).toEqual([]);
+});
+
+test('quick plan prefills budget, household and duration; motion can be paused',async({page},testInfo)=>{
+ const errors=await open(page);
+ await page.getByRole('button',{name:'Pause visual motion'}).click();
+ await expect(page.getByRole('button',{name:'Play visual motion'})).toBeVisible();
+ await page.getByRole('button',{name:'Show from your kitchen'}).click();
+ await expect(page.getByRole('button',{name:'Show from your kitchen'})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('textbox',{name:'Describe your shopping plan'}).fill('TZS 50,000 for 4 people for 7 days');
+ await page.getByRole('button',{name:'Start',exact:true}).click();
+ await expect(page.getByLabel('How much do you want to spend?')).toHaveValue('50000');
+ await expect(page.locator('.plan-recap')).toContainText('7 days');
+ await expect(page.locator('.plan-recap')).toContainText('50,000');
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('quick-plan.png'),fullPage:true});
+ expect(errors).toEqual([]);
+});
+test('reduced-motion preference disables autoplay controls',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await open(page);
+ await expect(page.getByRole('button',{name:'Pause visual motion'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Play visual motion'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Show the weekly shop'})).toHaveAttribute('aria-pressed','true');
 });
