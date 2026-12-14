@@ -16,3 +16,6 @@ The earlier marketplace implementation is preserved on the existing feature bran
 
 ## Pilot acceptance
 Test customer completion, basket accuracy, real shelf-price discrepancies, use of the shopping checklist and repeat use with one authorized supermarket branch. Test desktop and mobile. Confirm no live store, pricing or integration claim before an agreement.
+
+## Browser QA
+After installing dependencies and building, run `npx playwright install chromium` and `npm run test:browser`. CI exercises desktop and mobile guest shopping and the local retailer CSV preview. Screenshots and failure traces are collected as workflow artifacts. No real customer or retailer data is used in the tests.

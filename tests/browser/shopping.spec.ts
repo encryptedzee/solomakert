@@ -1,0 +1,64 @@
+import {test,expect} from '@playwright/test';
+import {Buffer} from 'node:buffer';
+
+async function open(page){
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/');
+ await expect(page.getByRole('heading',{name:/Good shopping starts with a plan/})).toBeVisible();
+ return errors;
+}
+async function noOverflow(page){
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+}
+test('guest journey, real budget guard, shopping checklist and repeat list',async({page,isMobile},testInfo)=>{
+ const errors=await open(page);
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('01-plan.png'),fullPage:true});
+ await page.getByRole('button',{name:/My own shopping list/}).click();
+ await page.getByLabel('How much do you want to spend?').fill('5000');
+ await page.getByRole('button',{name:'Start my list'}).click();
+ await expect(page.getByRole('heading',{name:'Make it your basket.'})).toBeVisible();
+ await page.getByRole('textbox',{name:'Search products'}).fill('Everyday long grain rice');
+ await page.getByRole('button',{name:'Add Everyday long grain rice',exact:true}).click();
+ await expect(page.locator('.sb-summary h2')).toHaveText('TZS 3,800');
+ await expect(page.getByRole('button',{name:'Add one Everyday long grain rice'})).toBeDisabled();
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('02-basket.png'),fullPage:true});
+ await page.getByRole('button',{name:'Save for next time'}).click();
+ await expect(page.getByRole('status')).toHaveText(/saved on this device/);
+ await (isMobile?page.getByRole('button',{name:'Use list',exact:true}):page.getByRole('button',{name:'Use shopping list',exact:true})).click();
+ await expect(page.getByRole('heading',{name:'Your shopping list'})).toBeVisible();
+ await page.getByRole('checkbox',{name:'Mark Everyday long grain rice collected'}).check();
+ await expect(page.getByText('1 of 1 items checked')).toBeVisible();
+ const dl=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Download list'}).click();
+ expect((await dl).suggestedFilename()).toBe('solo-basket-list.txt');
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('03-shopping.png'),fullPage:true});
+ await page.reload();
+ await page.getByRole('button',{name:'Repeat previous shopping'}).click();
+ await expect(page.locator('.sb-summary h2')).toHaveText('TZS 3,800');
+ expect(errors).toEqual([]);
+});
+test('retailer CSV preview keeps missing items and unavailable stock transparent',async({page},testInfo)=>{
+ const errors=await open(page);
+ await page.getByRole('button',{name:'For retailers'}).click();
+ const dialog=page.getByRole('dialog',{name:'Retailer catalogue preview'});
+ await expect(dialog).toBeVisible();
+ await dialog.getByLabel('Catalogue display name').fill('Authorized test catalogue');
+ await dialog.getByLabel('Upload product CSV').setInputFiles({name:'pilot.csv',mimeType:'text/csv',buffer:Buffer.from('sku,name,category,pack_quantity,pack_unit,price_tzs,availability\nA,Test rice,rice,1,kg,4000,in_stock\nB,Test beans,beans,1,kg,2000,out_of_stock\n')});
+ await dialog.getByRole('button',{name:'Preview catalogue'}).click();
+ await expect(dialog).not.toBeVisible();
+ await expect(page.getByText('Authorized test catalogue',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:/Cook something good/}).click();
+ await page.getByLabel('How much do you want to spend?').fill('10000');
+ await page.getByRole('button',{name:'Build my basket'}).click();
+ await expect(page.getByText('Some needs are not fully covered.')).toBeVisible();
+ await expect(page.getByText('Test rice',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('button',{name:'Add Test beans',exact:true})).toHaveCount(0);
+ await expect(page.locator('.sb-summary h2')).toHaveText('TZS 4,000');
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('04-catalogue-preview.png'),fullPage:true});
+ expect(errors).toEqual([]);
+});
