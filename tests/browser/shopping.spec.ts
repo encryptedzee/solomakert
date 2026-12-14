@@ -5,7 +5,7 @@ async function open(page){
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
- await expect(page.getByRole('heading',{name:/Make every shop count\./})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Good food\. Better shopping\./})).toBeVisible();
  return errors;
 }
 async function noOverflow(page){
@@ -106,5 +106,24 @@ test('reduced-motion preference disables autoplay controls',async({page})=>{
  await open(page);
  await expect(page.getByRole('button',{name:'Pause visual motion'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Play visual motion'})).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Show the weekly shop'})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('button',{name:'Show from your kitchen'})).toHaveAttribute('aria-pressed','true');
+});
+
+test('living basket changes with budget and transfers the exact estimate into the shopping workspace',async({page},testInfo)=>{
+ const errors=await open(page);
+ const budget=page.getByRole('spinbutton',{name:'Live basket budget'});
+ await budget.fill('1000');
+ const low=await page.getByTestId('living-total').innerText();
+ expect(Number(low.replace(/[^0-9]/g,''))).toBeLessThanOrEqual(1000);
+ await budget.fill('50000');
+ const amount=await page.getByTestId('living-total').innerText();
+ expect(amount).not.toBe(low);
+ await page.getByRole('button',{name:'Increase preview people'}).click();
+ await expect(page.locator('.living-counter b')).toHaveText('5');
+ const exact=await page.getByTestId('living-total').innerText();
+ await page.screenshot({path:testInfo.outputPath('living-basket.png'),fullPage:true});
+ await page.getByRole('button',{name:'Review this basket'}).click();
+ await expect(page.locator('.sb-summary h2')).toHaveText(exact);
+ await noOverflow(page);
+ expect(errors).toEqual([]);
 });

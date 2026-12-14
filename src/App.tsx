@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,Check,CheckCircle2,ChevronRight,Download,Minus,Plus,Printer,Repeat,Search,Share2,ShoppingBasket,Store,Upload,Wallet,Users,CalendarDays,Info,X,ArrowUpRight,SlidersHorizontal} from 'lucide-react';
 import {Logo,Retailer,ProductPhoto,goals} from './Brand';
 import {Landing} from './Landing';
+import type {HomePlan} from './Landing';
 import {sample} from './catalogue';
 import {amountText,buildBasket,changeQuantity,csvTemplate,findGaps,getNeeds,labels,money,parseCatalogue,recipes,total,validBudget} from './engine';
 import type {Catalogue,Goal,Line,Need,ShoppingIntent} from './engine';
@@ -49,7 +50,8 @@ export default function App(){
  const matched=available.filter(p=>(filter==='all'||p.group===filter)&&(p.name+' '+labels[p.group]).toLowerCase().includes(query.toLowerCase()));
  function go(next:'home'|'plan'|'basket'|'shop'|'retailer'){setStage(next);setStatus('');setBudgetEditing(false);setTimeout(()=>{heading.current?.focus({preventScroll:true});window.scrollTo({top:0,behavior:'auto'})},0)}
  function selectCatalogue(next:Catalogue){setCatalogue(next);setLines([]);setNeeds([]);setChecked([]);setFilter('all');setQuery('');setPartner(false);go('retailer')}
- function start(next?:Goal,prefill?:ShoppingIntent){if(next)setGoal(next);if(prefill?.budget!==undefined)setBudgetText(String(prefill.budget));if(prefill?.people!==undefined)setPeople(prefill.people);if(prefill?.days!==undefined)setDays(prefill.days);go('plan')}
+ function start(next?:Goal,prefill?:ShoppingIntent,selected?:string[]){if(next)setGoal(next);if(prefill?.budget!==undefined)setBudgetText(String(prefill.budget));if(prefill?.people!==undefined)setPeople(prefill.people);if(prefill?.days!==undefined)setDays(prefill.days);if(selected)setChosen(selected);go('plan')}
+ function openHomeBasket(plan:HomePlan){if(!validBudget(plan.budget))return;const wanted=getNeeds(plan.goal,plan.people,plan.days,plan.recipes);const result=buildBasket(wanted,products,plan.budget);setGoal(plan.goal);setBudgetText(String(plan.budget));setConfirmedBudget(plan.budget);setPeople(plan.people);setDays(plan.days);setChosen(plan.recipes);setNeeds(wanted);setLines(result.lines);setChecked([]);setQuery('');setFilter('all');go('basket')}
  function applyBudget(){const n=Number(reviewBudget);if(!validBudget(n)){setStatus('Enter a whole TZS amount between 1,000 and 10,000,000.');return}setConfirmedBudget(n);setBudgetText(String(n));setBudgetEditing(false);setStatus(n<sum?'Budget updated. Remove items to bring your list within the new limit.':'Budget updated. Your selected items are unchanged.');}
  function generate(){if(!validBudget(budget)){setStatus('Enter a whole TZS amount between 1,000 and 10,000,000.');return}if(goal==='meals'&&!chosen.length){setStatus('Choose at least one meal to continue.');return}
   const wanted=getNeeds(goal,people,days,chosen);const result=buildBasket(wanted,products,budget);
@@ -73,7 +75,7 @@ export default function App(){
  <a className="skip-link" href="#main-content">Skip to content</a>
  <header className="site-header"><div className="header-inner"><a href="/" onClick={e=>{e.preventDefault();go('home')}} aria-label="Solo Basket home"><Logo/></a><nav className="header-nav" aria-label="Main navigation"><button className={stage==='home'?'nav-active':''} onClick={()=>go('home')}>Explore</button><button className={isShopping?'nav-active':''} onClick={()=>start()}>Plan shopping</button><button className={stage==='retailer'?'nav-active':''} aria-label="For retailers" onClick={()=>go('retailer')}>For retailers <ArrowUpRight size={13}/></button></nav><div className="header-actions"><button className="retailer-mobile icon-button" aria-label="For retailers" onClick={()=>go('retailer')}><Store size={20}/></button><button className="outline basket-nav" aria-label="My basket" onClick={()=>{if(lines.length)go('basket');else start()}}><ShoppingBasket size={19}/><span>My basket</span><b>{lineCount}</b></button></div></div></header>
  <main className="main-wrap" id="main-content">
- {stage==='home'&&<Landing start={start} retailer={()=>go('retailer')} repeat={repeat} hasSaved={saved?.catalogueId===catalogue.id}/>}
+ {stage==='home'&&<Landing start={start} catalogue={catalogue} openBasket={openHomeBasket} retailer={()=>go('retailer')} repeat={repeat} hasSaved={saved?.catalogueId===catalogue.id}/>}
  {stage==='retailer'&&<Retailer catalogue={catalogue} openImport={()=>{setFile(null);setImportError('');setPartner(true)}} preview={()=>start()} reset={()=>selectCatalogue(sample)}/>}
  {isShopping&&<>
  <div className="workspace-top"><div className="store-context"><span className="store-icon"><Store size={17}/></span><span><small>SHOPPING CATALOGUE</small><b>{catalogue.name}</b></span><span className="source-label"><i/>{catalogue.source==='sample'?'Sample prices':'Local preview'}</span>{catalogue.source==='imported'&&<button className="text-link" onClick={()=>go('retailer')}>Change catalogue</button>}</div><div className="stepper" aria-label={'Step '+step+' of 3'}>{['Plan','Basket','Shop'].map((s,i)=><div key={s} className={i+1===step?'current':i+1<step?'done':''}><span>{i+1<step?<Check size={13}/>:i+1}</span><b>{s}</b>{i<2&&<ChevronRight size={14} className="step-chevron"/>}</div>)}</div></div>
