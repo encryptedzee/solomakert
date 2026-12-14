@@ -14,3 +14,5 @@ test('quantity edits respect budget and removal',()=>{const products=[p('rice','
 test('recipe portions scale, custom starts empty',()=>{assert.equal(getNeeds('meals',4,7,['rice-beans']).find(n=>n.group==='rice').amount,400);assert.deepEqual(getNeeds('custom',4,7,[]),[])});
 test('CSV validates quoting, duplicates and units',()=>{const h='sku,name,category,pack_quantity,pack_unit,price_tzs,availability\n';const a=parseCatalogue(h+'a,"Rice, local",rice,1,kg,2000,in_stock','Test');assert.equal(a.products[0].name,'Rice, local');assert.throws(()=>parseCatalogue(h+'a,Rice,rice,1,l,2000,in_stock','Test'));assert.throws(()=>parseCatalogue(h+'a,Rice,rice,1,kg,2000,in_stock\na,Rice,rice,1,kg,2000,in_stock','Test'))});
 test('invalid budget cannot generate a basket',()=>{assert.deepEqual(buildBasket([{group:'rice',amount:1000,label:'Rice'}],[p('rice','rice',1)],0).lines,[])});
+
+test('large needs never exceed the per-item quantity limit',()=>{const products=[p('tiny','rice',1,1,'g')];const r=buildBasket([{group:'rice',amount:10000,label:'Rice'}],products,10000);assert.equal(r.lines[0].qty,999);assert.equal(r.gaps[0].missing,9001)});

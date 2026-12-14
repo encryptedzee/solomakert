@@ -41,7 +41,7 @@ export function buildBasket(needs:Need[],products:Product[],budget:number):{line
   const candidates=products.filter(p=>p.group===n.group&&baseUnit(p.unit)===baseUnits[n.group]&&p.availability!=='out_of_stock'&&Number.isSafeInteger(p.price)&&p.price>0&&packAmount(p)>0);
   const ranked=candidates.map(p=>{
    const full=Math.ceil(n.amount/packAmount(p));
-   const qty=Math.min(full,Math.floor(left/p.price));
+   const qty=Math.min(999,full,Math.floor(left/p.price));
    return {p,qty,coverage:Math.min(n.amount,qty*packAmount(p)),cost:qty*p.price};
   }).filter(x=>x.qty>0).sort((a,b)=>b.coverage-a.coverage||a.cost-b.cost||(a.p.availability==='in_stock'?0:1)-(b.p.availability==='in_stock'?0:1)||a.p.id.localeCompare(b.p.id));
   const best=ranked[0];
@@ -90,7 +90,7 @@ export function parseCatalogue(input:string,name:string):Catalogue{
  const products:Product[]=rows.slice(1).map((r,i)=>{
   const [id,productName,group,packText,unit,priceText,availability]=r;
   const pack=Number(packText),price=Number(priceText);
-  if(r.length!==7||!id||id.length>80||seen.has(id)||!productName||productName.length>160||!groups.includes(group as Group)||!['g','kg','ml','l','each'].includes(unit)||!Number.isFinite(pack)||pack<=0||pack>100000||!Number.isSafeInteger(price)||price<1||price>10000000||!['in_stock','unknown','out_of_stock'].includes(availability))throw new Error('Invalid or duplicate product at row '+(i+2)+'. Check the template and category/unit values.');
+  if(r.length!==7||!id||id.length>80||seen.has(id)||!productName||productName.length>160||!groups.includes(group as Group)||!['g','kg','ml','l','each'].includes(unit)||!Number.isFinite(pack)||pack<=0||pack>100000||pack*(unit==='kg'||unit==='l'?1000:1)<1||!Number.isSafeInteger(price)||price<1||price>10000000||!['in_stock','unknown','out_of_stock'].includes(availability))throw new Error('Invalid or duplicate product at row '+(i+2)+'. Check the template and category/unit values.');
   if(group!=='other'&&baseUnit(unit as Unit)!==baseUnits[group as Group])throw new Error('Incompatible package unit at row '+(i+2)+'.');
   seen.add(id);return {id,name:productName,group:group as Group,pack,unit:unit as Unit,price,availability:availability as Product['availability']};
  });
