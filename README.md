@@ -19,3 +19,6 @@ Test customer completion, basket accuracy, real shelf-price discrepancies, use o
 
 ## Browser QA
 After installing dependencies and building, run `npx playwright install chromium` and `npm run test:browser`. CI exercises desktop and mobile guest shopping and the local retailer CSV preview. Screenshots and failure traces are collected as workflow artifacts. No real customer or retailer data is used in the tests.
+
+## Brand and experience v0.3
+Separate public discovery, customer plan/basket/shop workspace, and retailer catalogue studio. The retailer studio operates on local sample/imported data only; it does not represent live merchant onboarding, backend publishing or real sales. All images are local existing product assets; the public preview uses calculated sample values. The design uses self-hosted variable typefaces.

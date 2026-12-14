@@ -5,7 +5,7 @@ async function open(page){
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
- await expect(page.getByRole('heading',{name:/Good shopping starts with a plan/})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Good shopping\. Better planned\./})).toBeVisible();
  return errors;
 }
 async function noOverflow(page){
@@ -43,7 +43,9 @@ test('guest journey, real budget guard, shopping checklist and repeat list',asyn
 });
 test('retailer CSV preview keeps missing items and unavailable stock transparent',async({page},testInfo)=>{
  const errors=await open(page);
- await page.getByRole('button',{name:'For retailers'}).click();
+ await page.getByRole('button',{name:'For retailers',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Retailer studio'})).toBeVisible();
+ await page.getByRole('button',{name:'Import catalogue'}).click();
  const dialog=page.getByRole('dialog',{name:'Retailer catalogue preview'});
  await expect(dialog).toBeVisible();
  await dialog.getByLabel('Catalogue display name').fill('Authorized test catalogue');
@@ -51,6 +53,7 @@ test('retailer CSV preview keeps missing items and unavailable stock transparent
  await dialog.getByRole('button',{name:'Preview catalogue'}).click();
  await expect(dialog).not.toBeVisible();
  await expect(page.getByText('Authorized test catalogue',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Preview shopper'}).click();
  await page.getByRole('button',{name:/Cook something good/}).click();
  await page.getByLabel('How much do you want to spend?').fill('10000');
  await page.getByRole('button',{name:'Build my basket'}).click();
@@ -60,5 +63,25 @@ test('retailer CSV preview keeps missing items and unavailable stock transparent
  await expect(page.locator('.sb-summary h2')).toHaveText('TZS 4,000');
  await noOverflow(page);
  await page.screenshot({path:testInfo.outputPath('04-catalogue-preview.png'),fullPage:true});
+ expect(errors).toEqual([]);
+});
+
+test('landing and retailer studio are responsive and catalogue filters are functional',async({page},testInfo)=>{
+ const errors=await open(page);
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('01-landing.png'),fullPage:true});
+ await page.getByRole('button',{name:'For retailers',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Retailer studio'})).toBeVisible();
+ await expect(page.getByRole('table')).toBeVisible();
+ await page.getByRole('textbox',{name:'Search catalogue'}).fill('Everyday long grain rice');
+ await expect(page.getByRole('row').filter({hasText:'Everyday long grain rice'})).toHaveCount(1);
+ await page.getByLabel('Stock filter').selectOption('out_of_stock');
+ await expect(page.getByText('No matching products')).toBeVisible();
+ await page.getByRole('textbox',{name:'Search catalogue'}).fill('');
+ await page.getByLabel('Stock filter').selectOption('all');
+ await page.getByRole('button',{name:'Next page'}).click();
+ await expect(page.getByText('11–18 of 18 products')).toBeVisible();
+ await noOverflow(page);
+ await page.screenshot({path:testInfo.outputPath('02-retailer.png'),fullPage:true});
  expect(errors).toEqual([]);
 });

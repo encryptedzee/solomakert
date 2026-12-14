@@ -60,7 +60,7 @@ export function changeQuantity(lines:Line[],id:string,delta:number,products:Prod
  if(!p||!Number.isInteger(delta)||!validBudget(budget)||(delta>0&&p.availability==='out_of_stock'))return null;
  const qty=Math.max(0,(lines.find(l=>l.id===id)?.qty??0)+delta);
  if(qty>999)return null;
- const next=lines.filter(l=>l.id!==id);if(qty)next.push({id,qty});
+ const next=lines.some(l=>l.id===id)?lines.flatMap(l=>l.id===id?(qty?[{id,qty}]:[]):[l]):qty?[...lines,{id,qty}]:lines;
  if(delta>0&&total(next,products)>budget)return null;
  return next;
 }
